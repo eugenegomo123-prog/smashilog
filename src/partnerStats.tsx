@@ -2,6 +2,12 @@ import { Link } from "react-router-dom";
 import { LEVEL_ICON, LEVEL_LABEL, type Level } from "./api";
 import { initialsOf } from "./initials";
 import { Icon } from "./ui/Icon";
+import {
+  MIN_GAMES_FOR_BESTIE_OR_RIVAL,
+  pickBestie,
+  pickRival,
+  type BestieRivalRecord,
+} from "../worker/lib/bestieRival";
 
 // Same shape as api.ts's getPartnerStats() response -- kept here (rather
 // than imported from api.ts) the same way overallRecord.tsx keeps its own
@@ -38,54 +44,39 @@ export function winRatePct(wins: number, gamesPlayed: number): number {
   return gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
 }
 
-// Bestie and Rival only count someone you've played at least this many games
-// with (Bestie) or against (Rival). Below that, one lucky or unlucky game
-// swings the percentage wildly -- 1-0 together would be a "100% bestie".
-export const MIN_GAMES_FOR_BESTIE_OR_RIVAL = 3;
-
-type Record3 = { name: string; wins: number; gamesPlayed: number };
-
-// Exact win share, not the rounded % shown on screen, so two records that both
-// display as "67%" (2-1 and 4-2, say) still compare correctly.
-function winShare(r: Record3) {
-  return r.gamesPlayed > 0 ? r.wins / r.gamesPlayed : 0;
-}
-
-// Your Bestie: the partner you win the most with -- highest win % together,
-// among partners you've played 3+ games with. Equal win % goes to whoever
-// you've played more games with (the steadier record), then A-Z. Null when no
-// partner has reached 3 games yet.
-export function pickBestie<T extends Record3>(partners: T[]): T | null {
-  const pool = partners.filter((p) => p.gamesPlayed >= MIN_GAMES_FOR_BESTIE_OR_RIVAL);
-  if (pool.length === 0) return null;
-  return [...pool].sort(
-    (a, b) => winShare(b) - winShare(a) || b.gamesPlayed - a.gamesPlayed || a.name.localeCompare(b.name),
-  )[0];
-}
-
-// Your Rival: the opponent you do worst against -- lowest win % against them,
-// among opponents you've faced 3+ times. Same tie-breaks as pickBestie. Null
-// when no opponent has reached 3 games yet.
-export function pickRival<T extends Record3>(opponents: T[]): T | null {
-  const pool = opponents.filter((p) => p.gamesPlayed >= MIN_GAMES_FOR_BESTIE_OR_RIVAL);
-  if (pool.length === 0) return null;
-  return [...pool].sort(
-    (a, b) => winShare(a) - winShare(b) || b.gamesPlayed - a.gamesPlayed || a.name.localeCompare(b.name),
-  )[0];
-}
+// The Bestie / Rival rules live in a pure module shared with the server (which
+// uses them for another player's profile) -- re-exported here so pages keep
+// importing everything partner-related from this one file.
+export {
+  MIN_GAMES_FOR_BESTIE_OR_RIVAL,
+  pickBestie,
+  pickRival,
+  type BestieRivalRecord,
+} from "../worker/lib/bestieRival";
 
 // One of the two side-by-side cards. `kind` picks the label, icon and colour;
-// `record` is null until someone qualifies, and then the card says what it
-// takes to get one instead of leaving a gap.
+// `record` is null until someone qualifies, and then the card says so instead
+// of leaving a gap. `theirs` is for someone else's profile: the wording talks
+// about them rather than "you".
 function BestieRivalCard({
   kind,
   record,
+  theirs,
 }: {
   kind: "bestie" | "rival";
-  record: { name: string; wins: number; losses: number; gamesPlayed: number } | null;
+  record: BestieRivalRecord | null;
+  theirs: boolean;
 }) {
   const bestie = kind === "bestie";
   const pct = record ? winRatePct(record.wins, record.gamesPlayed) : 0;
+  const min = MIN_GAMES_FOR_BESTIE_OR_RIVAL;
+  const emptyText = theirs
+    ? bestie
+      ? `No partner with ${min}+ games together yet.`
+      : `No opponent faced ${min}+ times yet.`
+    : bestie
+      ? `Play ${min}+ games with the same partner to find your bestie.`
+      : `Face the same opponent ${min}+ times to find your rival.`;
   return (
     <div className={`duo-card ${kind}`}>
       <div className="duo-label">
@@ -104,33 +95,43 @@ function BestieRivalCard({
             {pct}%
           </div>
           <div className="duo-sub">
-            {bestie ? "win rate together" : "your win rate vs them"}
+            {bestie ? "win rate together" : theirs ? "win rate against" : "your win rate vs them"}
             <br />
             {record.wins}-{record.losses} in {record.gamesPlayed} games
           </div>
         </>
       ) : (
-        <div className="duo-empty">
-          {bestie
-            ? `Play ${MIN_GAMES_FOR_BESTIE_OR_RIVAL}+ games with the same partner to find your bestie.`
-            : `Face the same opponent ${MIN_GAMES_FOR_BESTIE_OR_RIVAL}+ times to find your rival.`}
-        </div>
+        <div className="duo-empty">{emptyText}</div>
       )}
     </div>
   );
 }
 
 // Bestie (best win % WITH a partner) and Rival (worst win % AGAINST an
-// opponent), side by side. Both only count players with 3+ games -- see
-// MIN_GAMES_FOR_BESTIE_OR_RIVAL. Shown on PlayerHome's Stats tab and at the
-// top of the full PartnerStatsPage.
-export function BestieRival({ stats }: { stats: PartnerStatsData }) {
+// opponent), side by side, from records already picked (null = nobody has 3+
+// games yet). Used directly by PlayerProfile, which gets the two picks from the
+// server; `theirs` switches the wording to talk about that player.
+export function BestieRivalPair({
+  bestie,
+  rival,
+  theirs = false,
+}: {
+  bestie: BestieRivalRecord | null;
+  rival: BestieRivalRecord | null;
+  theirs?: boolean;
+}) {
   return (
     <div className="duo-grid">
-      <BestieRivalCard kind="bestie" record={pickBestie(stats.partners)} />
-      <BestieRivalCard kind="rival" record={pickRival(stats.headToHead)} />
+      <BestieRivalCard kind="bestie" record={bestie} theirs={theirs} />
+      <BestieRivalCard kind="rival" record={rival} theirs={theirs} />
     </div>
   );
+}
+
+// The signed-in player's own Bestie and Rival, picked from their full partner
+// stats. Shown on PlayerHome's Stats tab and at the top of PartnerStatsPage.
+export function BestieRival({ stats }: { stats: PartnerStatsData }) {
+  return <BestieRivalPair bestie={pickBestie(stats.partners)} rival={pickRival(stats.headToHead)} />;
 }
 
 // A single ranked "#N name · W-L in N games" row with a win-rate figure on

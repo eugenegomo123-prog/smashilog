@@ -14,6 +14,7 @@ import {
   rankAccounts,
 } from "./lib/accountStats";
 import { hashPassword, verifyPassword } from "./lib/passwords";
+import { pickBestie, pickRival, slimRecord } from "./lib/bestieRival";
 import { regenerateQueue } from "./lib/regenerate";
 import {
   autoQueueIsOn,
@@ -286,9 +287,10 @@ app.get("/api/me/stats", async (c) => {
 });
 
 // GET /api/me/partner-stats -- win rate by partner, performance by opponent
-// level, and head-to-head records. Private to the account holder: unlike
-// computeOverallStats, this is never exposed through the public
-// /api/accounts/:id/profile endpoint, since it names other players by name.
+// level, and head-to-head records. Private to the account holder: the full
+// lists are never exposed through the public /api/accounts/:id/profile
+// endpoint, since they name everyone this player has partnered or faced. That
+// profile only gets the two highlights picked from them -- Bestie and Rival.
 app.get("/api/me/partner-stats", async (c) => {
   const secret = playerAuthSecret(c.env);
   const accountId = secret ? await requirePlayer(c.req.raw, secret) : null;
@@ -388,9 +390,13 @@ app.get("/api/me/rating-history", async (c) => {
 });
 
 // GET /api/accounts/:id/profile -- another account's public profile (overall
-// stats + rank badge), for the "view a player's profile" link on the Ranking
-// tab. Nothing here is more sensitive than what the leaderboard already shows
-// for every account; this just focuses the same public numbers on one person.
+// stats + rank badge + Bestie and Rival), for the "view a player's profile"
+// link on the Ranking tab. The stats and badge are what the leaderboard
+// already shows for every account, focused on one person. Bestie and Rival
+// (the partner they win most with, the opponent they do worst against, each
+// with 3+ games -- see worker/lib/bestieRival.ts) name one other player each:
+// only those two picks are sent, never the full partner / head-to-head lists,
+// which stay private to the account holder (/api/me/partner-stats).
 // Any logged-in player can view any account's profile, not just their own --
 // gated by requirePlayer (any valid player token), unlike /api/me/* which is
 // always the token's own account.
@@ -403,7 +409,10 @@ app.get("/api/accounts/:id/profile", async (c) => {
   const db = getDb(c.env.DATABASE_URL);
   const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
   if (!account) return c.text("Not found", 404);
-  const stats = await computeOverallStats(db, accountId);
+  const [stats, partnerStats] = await Promise.all([
+    computeOverallStats(db, accountId),
+    computePartnerStats(db, accountId),
+  ]);
   return c.json({
     username: account.username,
     // So the viewer can show this account's picture (see accountPictureUrl
@@ -412,6 +421,8 @@ app.get("/api/accounts/:id/profile", async (c) => {
     pictureUpdatedAt: account.pictureUpdatedAt,
     stats,
     rating: publicRatingView(account),
+    bestie: slimRecord(pickBestie(partnerStats.partners)),
+    rival: slimRecord(pickRival(partnerStats.headToHead)),
   });
 });
 

@@ -186,6 +186,7 @@ would start. Planned matches carry `matches.auto = true` and an "Auto" tag in th
 - `rating.ts` / `ratingIntegration.ts` — the rating engine (pure) and its database glue.
 - `accountStats.ts` — cross-session numbers for an account: overall stats, partner and head-to-head stats, all-time
   and monthly ranking, session history and per-session detail.
+- `bestieRival.ts` — pure Bestie / Rival picks (3+ games), used by the browser and by the public profile route.
 
 ## Ratings and ranks
 
@@ -231,9 +232,11 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   History, Me), `Login`, `Register` (needs the QR token), `PlayerHome` (the account area at `/me`: Stats, Rank,
   Ranking, History, Account), `PlayerProfile`, `PartnerStatsPage`. The Stats tab's partner section leads with
   **Bestie** (best win % *with* a partner) and **Rival** (worst win % *against* an opponent), each counting only
-  players with 3+ games (`pickBestie` / `pickRival` / `MIN_GAMES_FOR_BESTIE_OR_RIVAL` in `src/partnerStats.tsx`,
-  worked out in the browser from `/api/me/partner-stats`); the full win-rate-by-partner list lives on
-  `PartnerStatsPage` ("Show all"). The two session pages are large single files with
+  players with 3+ games. The rules (`pickBestie` / `pickRival` / `MIN_GAMES_FOR_BESTIE_OR_RIVAL`) live in the pure
+  `worker/lib/bestieRival.ts`, shared by both sides: the browser picks your own from `/api/me/partner-stats`, and
+  `GET /api/accounts/:id/profile` sends another player's two picks (`bestie`, `rival`, or `null`) for
+  `PlayerProfile` — only those two, never their full partner / head-to-head lists, which stay private. The full
+  win-rate-by-partner list lives on `PartnerStatsPage` ("Show all"). The two session pages are large single files with
   their tab components inside; some tab code (Ranking, History) exists as near-identical copies in both, so check
   the other file when you change one.
 - `src/ui/` — shared pieces: `Icon` (the one inline-SVG icon set — no icon package), `BottomNav`, `SessionHeader`,

@@ -5,6 +5,7 @@ import { AccountAvatar } from "../accountAvatar";
 import { ProfileSkeleton } from "../ui/Skeleton";
 import { Icon } from "../ui/Icon";
 import { OverallRecordCard, type OverallRecordStats } from "../overallRecord";
+import { BestieRivalPair, type BestieRivalRecord } from "../partnerStats";
 
 // Same shape as api.ts's getAccountProfile() response -- kept here rather
 // than exported from api.ts since nothing else needs it yet.
@@ -21,12 +22,15 @@ interface AccountProfile {
     currentRatingStreak: number;
     provisionalGamesThreshold: number;
   };
+  bestie?: BestieRivalRecord | null;
+  rival?: BestieRivalRecord | null;
 }
 
 // Read-only view of another club member's public profile -- reached by
 // clicking a name on PlayerHome's Ranking tab. Shows the same rank badge and
 // overall-record numbers that page already shows for "me", just for someone
-// else: no rank-up banner (that's personal) and no account actions. The
+// else, plus their Bestie and Rival: no rank-up banner (that's personal) and
+// no account actions. The
 // header photo is clickable (when they've actually set one) and opens it
 // full-size in an overlay -- the account picture is only ever stored/served
 // at 320x320 (see imageUpload.ts's compressImageFile), so "full-size" here
@@ -148,6 +152,16 @@ export default function PlayerProfile() {
 
           <div style={{ marginTop: 12 }}>
             <OverallRecordCard stats={profile.stats} />
+          </div>
+
+          {/* Who they win most with, and who gives them the most trouble
+              (3+ games each) -- picked by the server, which sends only these
+              two, not their full partner lists. */}
+          <div style={{ marginTop: 16 }}>
+            <h3 className="section-title" style={{ marginBottom: 8 }}>
+              Bestie &amp; rival
+            </h3>
+            <BestieRivalPair bestie={profile.bestie ?? null} rival={profile.rival ?? null} theirs />
           </div>
         </>
       )}

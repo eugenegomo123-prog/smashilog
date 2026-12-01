@@ -295,9 +295,9 @@ export const api = {
       highestWinStreak: number;
     }>("/me/stats"),
   // Private to the signed-in account -- win rate by partner, performance by
-  // opponent level, and head-to-head records. Never exposed on another
-  // player's public profile (see getAccountProfile below), since it names
-  // other players by name.
+  // opponent level, and head-to-head records. These full lists are never
+  // exposed on another player's public profile (see getAccountProfile below),
+  // which only carries the two picks from them: Bestie and Rival.
   getPartnerStats: () =>
     request<{
       partners: { name: string; gamesPlayed: number; wins: number; losses: number }[];
@@ -456,6 +456,11 @@ export const api = {
         currentRatingStreak: number;
         provisionalGamesThreshold: number;
       };
+      // Their Bestie / Rival (worker/lib/bestieRival.ts), or null while nobody
+      // has 3+ games with / against them. Optional only because a server from
+      // before this was added doesn't send them.
+      bestie?: { name: string; wins: number; losses: number; gamesPlayed: number } | null;
+      rival?: { name: string; wins: number; losses: number; gamesPlayed: number } | null;
     }>(`/accounts/${accountId}/profile`),
   // No level to pass here anymore -- the server fills "requested level" in
   // from the account's own level setting (see updateMyLevel above).
