@@ -3,13 +3,14 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Icon } from "../ui/Icon";
 import { ListSkeleton } from "../ui/Skeleton";
-import { RecordRow, OpponentLevelStrip, type PartnerStatsData } from "../partnerStats";
+import { BestieRival, RecordRow, OpponentLevelStrip, type PartnerStatsData } from "../partnerStats";
 
 // The full partner/opponent breakdown -- reached from the "Show all" link on
-// PlayerHome's Stats tab, once there are more than a handful of partners or
-// head-to-head opponents to show. Kept as its own page/route (rather than an
-// inline expand) so that preview stays short regardless of how many sessions
-// someone's played.
+// PlayerHome's Stats tab. Bestie and Rival again at the top, then the complete
+// win-rate-by-partner list (the tab itself only shows Bestie), the
+// opponent-level strip and every head-to-head record. Kept as its own
+// page/route (rather than an inline expand) so that preview stays short
+// regardless of how many sessions someone's played.
 export default function PartnerStatsPage() {
   const navigate = useNavigate();
   const [stats, setStats] = useState<PartnerStatsData | null>(null);
@@ -41,6 +42,8 @@ export default function PartnerStatsPage() {
 
       {stats && !empty && (
         <div className="stack">
+          <BestieRival stats={stats} />
+
           {stats.partners.length > 0 && (
             <div>
               <h3 className="section-title">Win rate by partner</h3>

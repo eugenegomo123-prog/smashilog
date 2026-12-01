@@ -335,6 +335,96 @@ button, input, select {
   text-overflow: ellipsis;
 }
 
+/* Bestie / Rival (src/partnerStats.tsx's BestieRival): two cards side by side
+   on the Stats tab and the full partner page. Bestie is tinted green, Rival
+   red -- only a faint wash at the top and the border, so the cards still sit
+   in the navy palette. */
+.duo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.duo-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 12px;
+  background: var(--panel);
+}
+
+.duo-card.bestie {
+  border-color: rgba(46, 229, 127, 0.3);
+  background: linear-gradient(180deg, rgba(46, 229, 127, 0.1), transparent 70%), var(--panel);
+}
+
+.duo-card.rival {
+  border-color: rgba(255, 107, 107, 0.3);
+  background: linear-gradient(180deg, rgba(255, 107, 107, 0.1), transparent 70%), var(--panel);
+}
+
+.duo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.duo-card.bestie .duo-label { color: var(--good); }
+.duo-card.rival .duo-label { color: var(--bad); }
+
+.duo-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  min-width: 0;
+}
+
+.duo-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+
+/* Long names wrap onto a second line, then get cut with "…". */
+.duo-name {
+  min-width: 0;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.duo-pct {
+  margin-top: 12px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.duo-sub {
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.duo-empty {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
 /* Win-rate-by-partner / Head-to-head lists (src/partnerStats.tsx's RecordRow)
    -- one bordered list with a numbered rank per row and hairline dividers
    between rows, rather than a .stack of separate .card rows: that read as a

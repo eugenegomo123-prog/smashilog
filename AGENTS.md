@@ -229,7 +229,11 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
 - `src/pages/` — `Home`, `HostLogin`, `HostSessions`, `HostSession` (tabs Players, Courts/Live, Queue, Ranking,
   History, Settings), `ParticipantSessions`, `ParticipantJoin`, `ParticipantSession` (tabs Home, Queue, Ranking,
   History, Me), `Login`, `Register` (needs the QR token), `PlayerHome` (the account area at `/me`: Stats, Rank,
-  Ranking, History, Account), `PlayerProfile`, `PartnerStatsPage`. The two session pages are large single files with
+  Ranking, History, Account), `PlayerProfile`, `PartnerStatsPage`. The Stats tab's partner section leads with
+  **Bestie** (best win % *with* a partner) and **Rival** (worst win % *against* an opponent), each counting only
+  players with 3+ games (`pickBestie` / `pickRival` / `MIN_GAMES_FOR_BESTIE_OR_RIVAL` in `src/partnerStats.tsx`,
+  worked out in the browser from `/api/me/partner-stats`); the full win-rate-by-partner list lives on
+  `PartnerStatsPage` ("Show all"). The two session pages are large single files with
   their tab components inside; some tab code (Ranking, History) exists as near-identical copies in both, so check
   the other file when you change one.
 - `src/ui/` — shared pieces: `Icon` (the one inline-SVG icon set — no icon package), `BottomNav`, `SessionHeader`,

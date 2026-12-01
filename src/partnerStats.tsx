@@ -1,5 +1,7 @@
 import { Link } from "react-router-dom";
 import { LEVEL_ICON, LEVEL_LABEL, type Level } from "./api";
+import { initialsOf } from "./initials";
+import { Icon } from "./ui/Icon";
 
 // Same shape as api.ts's getPartnerStats() response -- kept here (rather
 // than imported from api.ts) the same way overallRecord.tsx keeps its own
@@ -36,24 +38,99 @@ export function winRatePct(wins: number, gamesPlayed: number): number {
   return gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
 }
 
-// Below this many games together, one lucky or unlucky session can swing a
-// partner's win rate wildly, so "most successful" only picks among partners
-// who've cleared this bar -- falling back to the full list only if nobody
-// has (e.g. every partnership is still brand new).
-const MIN_GAMES_FOR_MOST_SUCCESSFUL_PARTNER = 3;
+// Bestie and Rival only count someone you've played at least this many games
+// with (Bestie) or against (Rival). Below that, one lucky or unlucky game
+// swings the percentage wildly -- 1-0 together would be a "100% bestie".
+export const MIN_GAMES_FOR_BESTIE_OR_RIVAL = 3;
 
-export function mostSuccessfulPartner<T extends { name: string; wins: number; gamesPlayed: number }>(
-  partners: T[],
-): T | null {
-  if (partners.length === 0) return null;
-  const qualified = partners.filter((p) => p.gamesPlayed >= MIN_GAMES_FOR_MOST_SUCCESSFUL_PARTNER);
-  const pool = qualified.length > 0 ? qualified : partners;
-  return [...pool].sort((a, b) => {
-    const pctDiff = winRatePct(b.wins, b.gamesPlayed) - winRatePct(a.wins, a.gamesPlayed);
-    if (pctDiff !== 0) return pctDiff;
-    if (b.gamesPlayed !== a.gamesPlayed) return b.gamesPlayed - a.gamesPlayed;
-    return a.name.localeCompare(b.name);
-  })[0];
+type Record3 = { name: string; wins: number; gamesPlayed: number };
+
+// Exact win share, not the rounded % shown on screen, so two records that both
+// display as "67%" (2-1 and 4-2, say) still compare correctly.
+function winShare(r: Record3) {
+  return r.gamesPlayed > 0 ? r.wins / r.gamesPlayed : 0;
+}
+
+// Your Bestie: the partner you win the most with -- highest win % together,
+// among partners you've played 3+ games with. Equal win % goes to whoever
+// you've played more games with (the steadier record), then A-Z. Null when no
+// partner has reached 3 games yet.
+export function pickBestie<T extends Record3>(partners: T[]): T | null {
+  const pool = partners.filter((p) => p.gamesPlayed >= MIN_GAMES_FOR_BESTIE_OR_RIVAL);
+  if (pool.length === 0) return null;
+  return [...pool].sort(
+    (a, b) => winShare(b) - winShare(a) || b.gamesPlayed - a.gamesPlayed || a.name.localeCompare(b.name),
+  )[0];
+}
+
+// Your Rival: the opponent you do worst against -- lowest win % against them,
+// among opponents you've faced 3+ times. Same tie-breaks as pickBestie. Null
+// when no opponent has reached 3 games yet.
+export function pickRival<T extends Record3>(opponents: T[]): T | null {
+  const pool = opponents.filter((p) => p.gamesPlayed >= MIN_GAMES_FOR_BESTIE_OR_RIVAL);
+  if (pool.length === 0) return null;
+  return [...pool].sort(
+    (a, b) => winShare(a) - winShare(b) || b.gamesPlayed - a.gamesPlayed || a.name.localeCompare(b.name),
+  )[0];
+}
+
+// One of the two side-by-side cards. `kind` picks the label, icon and colour;
+// `record` is null until someone qualifies, and then the card says what it
+// takes to get one instead of leaving a gap.
+function BestieRivalCard({
+  kind,
+  record,
+}: {
+  kind: "bestie" | "rival";
+  record: { name: string; wins: number; losses: number; gamesPlayed: number } | null;
+}) {
+  const bestie = kind === "bestie";
+  const pct = record ? winRatePct(record.wins, record.gamesPlayed) : 0;
+  return (
+    <div className={`duo-card ${kind}`}>
+      <div className="duo-label">
+        <Icon name={bestie ? "heart" : "swords"} size={14} strokeWidth={2.2} />
+        {bestie ? "Bestie" : "Rival"}
+      </div>
+      {record ? (
+        <>
+          <div className="duo-who">
+            <span className="avatar duo-avatar" aria-hidden="true">
+              {initialsOf(record.name)}
+            </span>
+            <div className="duo-name">{record.name}</div>
+          </div>
+          <div className="duo-pct" style={{ color: pct >= 50 ? "var(--good)" : "var(--bad)" }}>
+            {pct}%
+          </div>
+          <div className="duo-sub">
+            {bestie ? "win rate together" : "your win rate vs them"}
+            <br />
+            {record.wins}-{record.losses} in {record.gamesPlayed} games
+          </div>
+        </>
+      ) : (
+        <div className="duo-empty">
+          {bestie
+            ? `Play ${MIN_GAMES_FOR_BESTIE_OR_RIVAL}+ games with the same partner to find your bestie.`
+            : `Face the same opponent ${MIN_GAMES_FOR_BESTIE_OR_RIVAL}+ times to find your rival.`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Bestie (best win % WITH a partner) and Rival (worst win % AGAINST an
+// opponent), side by side. Both only count players with 3+ games -- see
+// MIN_GAMES_FOR_BESTIE_OR_RIVAL. Shown on PlayerHome's Stats tab and at the
+// top of the full PartnerStatsPage.
+export function BestieRival({ stats }: { stats: PartnerStatsData }) {
+  return (
+    <div className="duo-grid">
+      <BestieRivalCard kind="bestie" record={pickBestie(stats.partners)} />
+      <BestieRivalCard kind="rival" record={pickRival(stats.headToHead)} />
+    </div>
+  );
 }
 
 // A single ranked "#N name · W-L in N games" row with a win-rate figure on
@@ -132,52 +209,24 @@ export function OpponentLevelStrip({ opponentLevels }: { opponentLevels: Opponen
   );
 }
 
-// How many partner/head-to-head rows the Stats-tab preview shows before
-// handing off to the full page ("Show all") -- keeps the always-visible tab
-// about as long as it was before this feature existed.
+// How many head-to-head rows the Stats-tab preview shows before handing off to
+// the full page ("Show all") -- keeps the always-visible tab short.
 const PREVIEW_COUNT = 3;
 
-// The preview shown inline on PlayerHome's Stats tab: the most-successful-
-// partner highlight, the opponent-level strip in full (it's short), and only
-// the top 3 of the two lists that can otherwise grow unbounded, with a link
-// to PartnerStatsPage for the rest.
+// The preview shown inline on PlayerHome's Stats tab: Bestie and Rival, the
+// opponent-level strip in full (it's short), and the top 3 head-to-head
+// records, with a link to PartnerStatsPage for everything -- including the
+// full win-rate-by-partner list, which the tab itself no longer shows (Bestie
+// replaced it).
 export function PartnerStatsPreview({ stats }: { stats: PartnerStatsData }) {
   const { partners, opponentLevels, headToHead } = stats;
   if (partners.length === 0 && opponentLevels.length === 0 && headToHead.length === 0) return null;
 
-  const topPartner = mostSuccessfulPartner(partners);
-  const hasMore = partners.length > PREVIEW_COUNT || headToHead.length > PREVIEW_COUNT;
+  const hasMore = partners.length > 0 || headToHead.length > PREVIEW_COUNT;
 
   return (
     <div className="stack">
-      {topPartner && (
-        <div className="card">
-          <div className="caption">Most successful partner</div>
-          <div className="card-headline">{topPartner.name}</div>
-          <div className="caption" style={{ marginTop: 2 }}>
-            {winRatePct(topPartner.wins, topPartner.gamesPlayed)}% win rate · {topPartner.wins}-{topPartner.losses}{" "}
-            together in {topPartner.gamesPlayed} game{topPartner.gamesPlayed === 1 ? "" : "s"}
-          </div>
-        </div>
-      )}
-
-      {partners.length > 0 && (
-        <div>
-          <h3 className="section-title">Win rate by partner</h3>
-          <div className="record-list">
-            {partners.slice(0, PREVIEW_COUNT).map((p, i) => (
-              <RecordRow
-                key={p.name}
-                rank={i + 1}
-                label={p.name}
-                wins={p.wins}
-                losses={p.losses}
-                gamesPlayed={p.gamesPlayed}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      <BestieRival stats={stats} />
 
       <OpponentLevelStrip opponentLevels={opponentLevels} />
 
