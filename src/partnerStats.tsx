@@ -3,6 +3,7 @@ import { LEVEL_ICON, LEVEL_LABEL, type Level } from "./api";
 import { initialsOf } from "./initials";
 import { Icon } from "./ui/Icon";
 import {
+  BESTIE_RIVAL_WIN_PCT,
   MIN_GAMES_FOR_BESTIE_OR_RIVAL,
   pickBestie,
   pickRival,
@@ -48,6 +49,7 @@ export function winRatePct(wins: number, gamesPlayed: number): number {
 // uses them for another player's profile) -- re-exported here so pages keep
 // importing everything partner-related from this one file.
 export {
+  BESTIE_RIVAL_WIN_PCT,
   MIN_GAMES_FOR_BESTIE_OR_RIVAL,
   pickBestie,
   pickRival,
@@ -55,8 +57,9 @@ export {
 } from "../worker/lib/bestieRival";
 
 // One of the two side-by-side cards. `kind` picks the label, icon and colour;
-// `record` is null until someone qualifies, and then the card says so instead
-// of leaving a gap. `theirs` is for someone else's profile: the wording talks
+// `record` is null until someone qualifies (3+ games, and 50%+ together for a
+// Bestie / under 50% against for a Rival), and then the card says what it
+// takes instead of leaving a gap. `theirs` is for someone else's profile: the wording talks
 // about them rather than "you".
 function BestieRivalCard({
   kind,
@@ -70,13 +73,10 @@ function BestieRivalCard({
   const bestie = kind === "bestie";
   const pct = record ? winRatePct(record.wins, record.gamesPlayed) : 0;
   const min = MIN_GAMES_FOR_BESTIE_OR_RIVAL;
-  const emptyText = theirs
-    ? bestie
-      ? `No partner with ${min}+ games together yet.`
-      : `No opponent faced ${min}+ times yet.`
-    : bestie
-      ? `Play ${min}+ games with the same partner to find your bestie.`
-      : `Face the same opponent ${min}+ times to find your rival.`;
+  const line = BESTIE_RIVAL_WIN_PCT;
+  const emptyText = bestie
+    ? `No bestie yet: needs ${min}+ games together with a ${line}%+ win rate.`
+    : `No rival yet: needs ${min}+ games against with a win rate under ${line}%.`;
   return (
     <div className={`duo-card ${kind}`}>
       <div className="duo-label">
