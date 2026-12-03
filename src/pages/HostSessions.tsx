@@ -4,6 +4,7 @@ import { api, type Session } from "../api";
 import { Icon } from "../ui/Icon";
 import { SessionRow } from "../ui/SessionRow";
 import { ListSkeleton } from "../ui/Skeleton";
+import { sessionListSub } from "../ui/sessionListSub";
 
 export default function HostSessions() {
   const navigate = useNavigate();
@@ -103,7 +104,7 @@ export default function HostSessions() {
           <SessionRow
             key={s.id}
             title={s.name}
-            sub={`${s.courtCount} courts`}
+            sub={sessionListSub(s, true)}
             status={s.status === "active" ? "active" : "ended"}
             onClick={() => navigate(`/host/sessions/${s.id}`)}
           />
@@ -120,7 +121,7 @@ export default function HostSessions() {
               <SessionRow
                 key={s.id}
                 title={s.name}
-                sub={`${s.courtCount} courts`}
+                sub={sessionListSub(s, true)}
                 status="ended"
                 onClick={() => navigate(`/host/sessions/${s.id}`)}
               />

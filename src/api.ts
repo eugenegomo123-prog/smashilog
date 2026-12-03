@@ -22,6 +22,9 @@ export interface Session {
   autoQueue: boolean;
   createdAt: string;
   endedAt: string | null;
+  // Approved players in the session. Only the session lists (GET /api/sessions)
+  // send it.
+  playerCount?: number;
 }
 
 export interface Player {

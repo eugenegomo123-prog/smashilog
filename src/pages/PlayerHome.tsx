@@ -12,9 +12,19 @@ import { SessionRow } from "../ui/SessionRow";
 import { OverallRecordCard, type OverallRecordStats } from "../overallRecord";
 import { PartnerStatsPreview, type PartnerStatsData } from "../partnerStats";
 import { formatDate, formatDateLong } from "../dates";
+import { Segmented } from "../ui/Segmented";
+import { Fold } from "../ui/Fold";
 
 type Tab = "stats" | "rank" | "ranking" | "history" | "account";
 const TABS: Tab[] = ["stats", "rank", "ranking", "history", "account"];
+
+const TAB_TITLE: Record<Tab, string> = {
+  stats: "Stats",
+  rank: "My rank",
+  ranking: "Ranking",
+  history: "My sessions",
+  account: "Account",
+};
 
 const NAV_ITEMS: NavItem<Tab>[] = [
   { id: "stats", label: "Stats", icon: "bar-chart" },
@@ -86,10 +96,12 @@ export default function PlayerHome() {
     <div className="screen rail">
       <Link className="back-link" to="/">
         <Icon name="chevron-left" size={16} />
-        Back
+        Home
       </Link>
+      {/* The greeting on Stats (the account's front page); every other tab
+          says which tab it is. */}
       <div className="brand">
-        <h1>Hi, {api.playerUsername()}</h1>
+        <h1>{tab === "stats" ? `Hi, ${api.playerUsername()}` : TAB_TITLE[tab]}</h1>
       </div>
 
       <div key={tab} className="tab-panel">
@@ -207,28 +219,44 @@ function RankingTab() {
 
   return (
     <div>
-      <div className="row" style={{ marginBottom: 12 }}>
-        <button className={`btn ${scope === "all" ? "primary" : ""}`} onClick={() => setScope("all")}>
-          All Time
-        </button>
-        <select value={scope !== "all" ? scope : ""} onChange={(e) => e.target.value && setScope(e.target.value)}>
-          <option value="">Pick a month…</option>
+      {/* All time / By month is one switch; "By month" starts on the
+          current month and shows a month picker under it. */}
+      <Segmented
+        label="Ranking period"
+        value={scope === "all" ? "all" : "month"}
+        onChange={(v) => setScope(v === "all" ? "all" : (monthOptions()[0]?.value ?? "all"))}
+        options={[
+          { id: "all", label: "All time" },
+          { id: "month", label: "By month" },
+        ]}
+      />
+      {scope !== "all" && (
+        <select style={{ marginTop: 8 }} value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Month">
           {monthOptions().map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
         </select>
-      </div>
+      )}
 
-      <div className="row" style={{ marginBottom: 16, flexWrap: "wrap", gap: 6 }}>
-        <button className={`btn small ${divisionFilter === null ? "primary" : ""}`} onClick={() => setDivisionFilter(null)}>
+      {/* Rank filter: one line of small pills that scrolls sideways, instead
+          of two rows of full-size buttons. */}
+      <div className="chip-row" role="group" aria-label="Filter by rank" style={{ margin: "10px 0 16px" }}>
+        <button
+          type="button"
+          className={divisionFilter === null ? "filter-chip on" : "filter-chip"}
+          aria-pressed={divisionFilter === null}
+          onClick={() => setDivisionFilter(null)}
+        >
           All ranks
         </button>
         {RANK_DIVISIONS.map((tier) => (
           <button
             key={tier}
-            className={`btn small ${divisionFilter === tier ? "primary" : ""}`}
+            type="button"
+            className={divisionFilter === tier ? "filter-chip on" : "filter-chip"}
+            aria-pressed={divisionFilter === tier}
             onClick={() => setDivisionFilter(tier)}
           >
             {tier}
@@ -923,9 +951,10 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
         )}
       </div>
 
-      <div className="card">
-        <label>Change username</label>
-        <div className="subtitle" style={{ marginTop: 2, marginBottom: 10 }}>
+      {/* The three account forms stay folded until tapped -- they're rarely
+          needed, and open they made this tab very long. */}
+      <Fold variant="card" title="Change username">
+        <div className="subtitle" style={{ marginTop: 0, marginBottom: 10 }}>
           Your new name shows everywhere, including your past sessions and stats. You can change it once
           every 30 days.
         </div>
@@ -965,10 +994,9 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
             </button>
           </form>
         )}
-      </div>
+      </Fold>
 
-      <div className="card">
-        <label>Change password</label>
+      <Fold variant="card" title="Change password">
         <form className="stack" onSubmit={submit}>
           <input
             type="password"
@@ -994,7 +1022,7 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
             {submitting ? "Updating…" : "Update password"}
           </button>
         </form>
-      </div>
+      </Fold>
 
       <button
         className="btn danger block with-icon"
@@ -1007,9 +1035,8 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
         Log out
       </button>
 
-      <div className="card danger-zone">
-        <label>Delete account</label>
-        <div className="subtitle" style={{ marginTop: 2, marginBottom: 10 }}>
+      <Fold variant="card" tone="danger" title="Delete account">
+        <div className="subtitle" style={{ marginTop: 0, marginBottom: 10 }}>
           Your login goes away for good. Past matches and scores stay in session history, same as a guest
           player's would — they just won't be tied to a login anymore.
         </div>
@@ -1025,7 +1052,7 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
             {deleting ? "Deleting…" : "Delete account"}
           </button>
         </form>
-      </div>
+      </Fold>
     </div>
   );
 }

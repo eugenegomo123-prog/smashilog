@@ -76,7 +76,8 @@ here, update this file in the same change.
   `GET /api/sessions/:id/my-player`. **Every feature must keep working for guests.** Guests have no rating, photo
   or cross-session history. If that saved id no longer matches a player in the session (the host removed or rejected
   them), `ParticipantSession` forgets it and sends them back to `/join/:id` to pick again; a deleted session (404)
-  sends the browser back to `/join`.
+  sends the browser back to `/join`. A guest can also do that themselves with "Not you?" on the Me tab (accounts
+  don't get it — their player is tied to the login).
 - A new player always starts `status: "inactive"` (joining isn't the same as having arrived), and `approved: false`
   unless the host added them. The host approves join requests and sets `level` (what the player asked for is kept
   in `requestedLevel`); `approved`, `name` and `level` are host-only. Status (`active` / `resting` / `inactive`),
@@ -242,10 +243,29 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   their tab components inside; some tab code (Ranking, History) exists as near-identical copies in both, so check
   the other file when you change one.
 - `src/ui/` — shared pieces: `Icon` (the one inline-SVG icon set — no icon package), `BottomNav`, `SessionHeader`,
-  `StatTiles` + `CountUp`, `CourtParts`, `NextUp`, `QueueParts`, `RankRows`, `HistoryParts`, `SessionRow`,
-  `Skeleton`, and `live.ts` (pure helpers such as `eligiblePoolFor`, `courtSlots`, `myQueuedMatch`).
+  `StatTiles` (+ `StatStrip`, the one-line version) + `CountUp`, `CourtParts`, `NextUp`, `QueueParts`, `RankRows`,
+  `HistoryParts`, `SessionRow` (+ `sessionListSub`, its "Dec 3 · 14 players" line), `Skeleton`, `Segmented`,
+  `Fold`, and `live.ts` (pure helpers such as `eligiblePoolFor`, `courtSlots`, `myQueuedMatch`).
+- **UI patterns to reuse rather than re-invent:**
+  - `Segmented` is the one "pick one of these" switch (status, playing mode, All / My matches, All time / By
+    month, the roster filters, Select my name / Request to join). Don't make pairs of `btn` / `btn primary`.
+  - `Fold` is a section that opens when tapped, for tools that are rarely needed (the host's Suggested matches and
+    custom match builder, the Account tab's username / password / delete forms).
+  - `src/dates.ts` (`formatDate`, `formatDateLong`, `formatTime`, `formatDateTime`) is the one date format; don't
+    call `toLocaleDateString()` / `toLocaleString()` directly.
+  - History cards colour the score box by the viewer's result (`.hist.won` / `.hist.lost`); ranking rows take
+    `winPct: null` for someone with no games ("—").
+  - "On fire" / "Top match" are shown only as small tags (`.match-badge`), not as a coloured border — green borders
+    mean "this is you".
+- **Screen layouts that were chosen on purpose:** the player's Home puts their own "on court / next match" card first,
+  then `StatStrip`, then the courts. The host's Players tab is a compact list (`RosterItem` in `HostSession.tsx`):
+  the status pill switches Active ↔ Resting in one tap, tapping the row opens status, level, mode, reset password and
+  Remove (which asks first). The host's Queue tab is: Auto queue switch, the queue, waiting players, then "Add a
+  match" with Suggested matches (open by default only when Auto queue is off) and the custom builder folded. Host
+  Settings shows the join QR before the registration QR. `GET /api/sessions` includes each session's approved
+  `playerCount` for the session lists.
 - Top level of `src/` — `api.ts` (typed client and shared types; adds the auth headers and throws
-  `ApiError(server message)`), `dialogs.tsx`, `loading.tsx`, `shareImage.ts` (draws the shareable results PNG on a
+  `ApiError(server message)`), `dates.ts`, `dialogs.tsx`, `loading.tsx`, `shareImage.ts` (draws the shareable results PNG on a
   canvas), `overallRecord.tsx`, `partnerStats.tsx`, `accountAvatar.tsx`, `rankAvatar.tsx`, `imageUpload.ts`.
 - **Dialogs:** use `alertDialog` / `confirmDialog` / `promptDialog` from `src/dialogs.tsx` (awaited, themed,
   rendered by `DialogHost` in `App.tsx`) — never the browser's `alert` / `confirm` / `prompt`.

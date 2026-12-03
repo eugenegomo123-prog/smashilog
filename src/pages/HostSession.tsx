@@ -1565,7 +1565,10 @@ function RankingTab({
   return (
     <div>
       <div className="row between" style={{ marginBottom: 16 }}>
-        <div className="caption">{shareMsg || " "}</div>
+        {/* A line on the left so the Share button doesn't sit alone on its row. */}
+        <div className="caption">
+          {shareMsg || `${sorted.length} ranked ${sorted.length === 1 ? "player" : "players"}`}
+        </div>
         <button className="btn small with-icon" onClick={handleShare} disabled={sorted.length === 0 || sharing}>
           <Icon name="share" size={16} />
           {sharing ? "Preparing image…" : "Share results"}
@@ -1960,9 +1963,25 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
   return (
     <div className="stack">
       <div className="card" style={{ textAlign: "center" }}>
+        {/* First: it's what the host shows players during a session. */}
+        <label style={{ textAlign: "left" }}>Join link</label>
+        <img
+          src={qrSrc}
+          alt="QR code to join this session"
+          width={180}
+          height={180}
+          style={{ borderRadius: 12, margin: "8px auto", display: "block" }}
+        />
+        <div className="caption" style={{ wordBreak: "break-all", marginBottom: 10 }}>{joinUrl}</div>
+        <button className="btn small" onClick={copyLink}>
+          {copied ? "Copied!" : "Copy link"}
+        </button>
+      </div>
+
+      <div className="card" style={{ textAlign: "center" }}>
         <label style={{ textAlign: "left" }}>Player registration QR</label>
         <p className="subtitle" style={{ marginBottom: 10 }}>
-          New players scan this to create their own account (separate from the join link below). Valid 24 hours —
+          New players scan this to create their own account (separate from the join link above). Valid 24 hours —
           regenerate anytime.
         </p>
         {regQr ? (
@@ -1986,21 +2005,6 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
         {regError && <div className="error-text" style={{ marginBottom: 8 }}>{regError}</div>}
         <button className="btn small" onClick={generateRegQr} disabled={regLoading}>
           {regLoading ? "Generating…" : regQr ? "Regenerate" : "Generate code"}
-        </button>
-      </div>
-
-      <div className="card" style={{ textAlign: "center" }}>
-        <label style={{ textAlign: "left" }}>Join link</label>
-        <img
-          src={qrSrc}
-          alt="QR code to join this session"
-          width={180}
-          height={180}
-          style={{ borderRadius: 12, margin: "8px auto", display: "block" }}
-        />
-        <div className="caption" style={{ wordBreak: "break-all", marginBottom: 10 }}>{joinUrl}</div>
-        <button className="btn small" onClick={copyLink}>
-          {copied ? "Copied!" : "Copy link"}
         </button>
       </div>
 

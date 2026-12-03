@@ -565,7 +565,16 @@ app.post("/api/host/registration-token", async (c) => {
 app.get("/api/sessions", async (c) => {
   const db = getDb(c.env.DATABASE_URL);
   const all = await db.select().from(sessions).orderBy(desc(sessions.createdAt));
-  return c.json(all.map(presentSession));
+  // How many approved players each session has, for the session lists ("Dec 3
+  // · 14 players"). One small query for every session at once (just the
+  // session id of each approved player) rather than one query per session.
+  const approvedRows = await db
+    .select({ sessionId: players.sessionId })
+    .from(players)
+    .where(eq(players.approved, true));
+  const counts = new Map<number, number>();
+  for (const row of approvedRows) counts.set(row.sessionId, (counts.get(row.sessionId) ?? 0) + 1);
+  return c.json(all.map((s) => ({ ...presentSession(s), playerCount: counts.get(s.id) ?? 0 })));
 });
 
 app.post("/api/sessions", async (c) => {

@@ -4,6 +4,7 @@ import { api, type Session } from "../api";
 import { Icon } from "../ui/Icon";
 import { SessionRow } from "../ui/SessionRow";
 import { ListSkeleton } from "../ui/Skeleton";
+import { sessionListSub } from "../ui/sessionListSub";
 
 export default function ParticipantSessions() {
   const navigate = useNavigate();
@@ -30,7 +31,13 @@ export default function ParticipantSessions() {
       <h3 className="section-title">Active</h3>
       <div className="stack">
         {active.map((s) => (
-          <SessionRow key={s.id} title={s.name} status="active" onClick={() => navigate(`/join/${s.id}`)} />
+          <SessionRow
+            key={s.id}
+            title={s.name}
+            sub={sessionListSub(s)}
+            status="active"
+            onClick={() => navigate(`/join/${s.id}`)}
+          />
         ))}
         {sessions === null && <ListSkeleton rows={2} />}
         {sessions && active.length === 0 && <div className="empty-state">No active sessions right now.</div>}
@@ -41,7 +48,13 @@ export default function ParticipantSessions() {
           <h3 className="section-title" style={{ marginTop: 24 }}>Past</h3>
           <div className="stack">
             {ended.map((s) => (
-              <SessionRow key={s.id} title={s.name} status="ended" onClick={() => navigate(`/session/${s.id}`)} />
+              <SessionRow
+                key={s.id}
+                title={s.name}
+                sub={sessionListSub(s)}
+                status="ended"
+                onClick={() => navigate(`/session/${s.id}`)}
+              />
             ))}
           </div>
         </>

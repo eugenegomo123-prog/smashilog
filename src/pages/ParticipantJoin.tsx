@@ -4,6 +4,7 @@ import { api, ApiError, LEVELS, LEVEL_ICON, LEVEL_LABEL, type Level, type Player
 import { PageSkeleton } from "../ui/Skeleton";
 import { Icon } from "../ui/Icon";
 import { SessionRow } from "../ui/SessionRow";
+import { Segmented } from "../ui/Segmented";
 
 function playerKey(sessionId: number) {
   return `smashilog_player_${sessionId}`;
@@ -24,6 +25,7 @@ export default function ParticipantJoin() {
   const [requested, setRequested] = useState(false);
   const [accountPlayer, setAccountPlayer] = useState<Player | null | undefined>(undefined);
   const [accountLevel, setAccountLevel] = useState<Level | null>(null);
+  const [nameSearch, setNameSearch] = useState("");
 
   useEffect(() => {
     if (isLoggedIn) return;
@@ -54,6 +56,11 @@ export default function ParticipantJoin() {
   }
 
   const approvedRoster = players.filter((p) => p.approved);
+  // A search box once the list is long enough to need scrolling.
+  const showNameSearch = approvedRoster.length > 10;
+  const shownRoster = nameSearch.trim()
+    ? approvedRoster.filter((p) => p.name.toLowerCase().includes(nameSearch.trim().toLowerCase()))
+    : approvedRoster;
 
   function pickName(player: Player) {
     localStorage.setItem(playerKey(sessionId), String(player.id));
@@ -152,18 +159,29 @@ export default function ParticipantJoin() {
         <h1>{session.name}</h1>
       </div>
 
-      <div className="row" style={{ marginBottom: 16 }}>
-        <button className={`btn ${mode === "pick" ? "primary" : ""}`} onClick={() => setMode("pick")}>
-          Select my name
-        </button>
-        <button className={`btn ${mode === "request" ? "primary" : ""}`} onClick={() => setMode("request")}>
-          Request to join
-        </button>
-      </div>
+      <Segmented
+        label="How to join"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { id: "pick", label: "Select my name" },
+          { id: "request", label: "Request to join" },
+        ]}
+      />
+      <div style={{ height: 16 }} />
 
       {mode === "pick" ? (
         <div className="stack">
-          {approvedRoster.map((p) => (
+          {showNameSearch && (
+            <input
+              type="search"
+              placeholder="Find your name…"
+              value={nameSearch}
+              onChange={(e) => setNameSearch(e.target.value)}
+              aria-label="Find your name"
+            />
+          )}
+          {shownRoster.map((p) => (
             <SessionRow
               key={p.id}
               title={p.name}
@@ -172,6 +190,9 @@ export default function ParticipantJoin() {
             />
           ))}
           {approvedRoster.length === 0 && <div className="empty-state">No approved players yet — request to join instead.</div>}
+          {approvedRoster.length > 0 && shownRoster.length === 0 && (
+            <div className="empty-state">No name matches "{nameSearch.trim()}". Not on the list? Request to join instead.</div>
+          )}
         </div>
       ) : (
         <form className="stack" onSubmit={requestToJoin}>

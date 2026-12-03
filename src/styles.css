@@ -908,6 +908,7 @@ button.back-link {
 }
 
 .fold.danger .fold-title { color: var(--bad); }
+.fold.card.danger { border-color: rgba(255, 107, 107, 0.4); }
 
 .fold-meta {
   flex: none;
@@ -1050,23 +1051,10 @@ button.back-link {
   background: var(--panel-2);
 }
 
-/* 2+ players with a current win streak (see fireBadge's 3-game threshold). */
-.match-card.fire-match {
-  border-color: #ff8a3d;
-  box-shadow: 0 0 0 3px rgba(255, 138, 61, 0.35);
-}
-
-/* 2+ players currently in the session's top-3 ranking. */
-.match-card.top-match {
-  border-color: #c77dd6;
-  box-shadow: 0 0 0 3px rgba(199, 125, 214, 0.35);
-}
-
-/* Both at once -- stack the two halos so neither indicator gets lost. */
-.match-card.fire-match.top-match {
-  border-color: #ff8a3d;
-  box-shadow: 0 0 0 3px rgba(255, 138, 61, 0.35), 0 0 0 6px rgba(199, 125, 214, 0.28);
-}
+/* .fire-match (2+ players on a win streak) and .top-match (2+ of the
+   session's top 3) used to add an orange / purple glowing border. That glow
+   competed with the green that marks the viewer's own match, so now only the
+   small "On fire" / "Top match" tags (.match-badge below) show it. */
 
 .match-badges {
   display: flex;
@@ -1207,6 +1195,43 @@ button.back-link {
 .seg-btn.on.muted { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
 
 .seg-btn:disabled { cursor: default; opacity: 0.6; }
+
+/* A sideways-scrolling line of small filter pills (the rank filter). */
+.chip-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chip-row::-webkit-scrollbar { display: none; }
+
+.filter-chip {
+  flex: none;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filter-chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.filter-chip:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
 
 /* Smaller variant for filters at the top of a list. */
 .seg.sm .seg-btn {
@@ -2262,14 +2287,17 @@ button.back-link {
    min-width:0) rather than a fixed px, so it only truncates names that
    genuinely don't fit instead of always cutting off at the same width
    regardless of screen size. */
+/* No link underline: the leaderboard rows under the podium are tappable too
+   and never had one, so the podium names now match them. The padding (cancelled
+   by the negative margin, so nothing moves) makes the name easier to hit. */
 .name-link {
   background: none;
   border: none;
-  padding: 0;
-  margin: 0;
+  padding: 8px 6px;
+  margin: -8px -6px;
   font: inherit;
   color: inherit;
-  text-decoration: underline;
+  text-decoration: none;
   cursor: pointer;
   max-width: 100%;
   overflow: hidden;
@@ -2444,14 +2472,20 @@ button.back-link {
   max-width: 100%;
 }
 
+/* Long names wrap onto a second line (and only past that get cut with "…")
+   instead of being cut after one line ("Mark Antho…"). The column is wide
+   enough for most names on one line at phone width. */
 .matchup-name {
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.25;
   text-align: center;
-  max-width: 88px;
+  max-width: 120px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .matchup-vs {

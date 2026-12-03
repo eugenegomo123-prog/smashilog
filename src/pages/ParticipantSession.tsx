@@ -1286,19 +1286,21 @@ function HistoryTab({
 
   return (
     <div>
-      {/* Same pill-button filter pattern as the Ranking tabs' division filter
-          (PlayerHome.tsx/HostSession.tsx) rather than a bare checkbox, so it
-          actually reads as a filter at a glance. */}
+      {/* The shared "pick one" switch rather than a bare checkbox, so it
+          reads as a filter at a glance. */}
       {myId && (
-        <div className="row" style={{ marginBottom: 12, flexWrap: "wrap", gap: 6 }}>
-          <button className={`btn small ${!onlyMine ? "primary" : ""}`} onClick={() => setOnlyMine(false)}>
-            All matches
-          </button>
-          <button className={`btn small ${onlyMine ? "primary" : ""}`} onClick={() => setOnlyMine(true)}>
-            My matches
-          </button>
-        </div>
+        <Segmented
+          className="sm"
+          label="Which matches"
+          value={onlyMine ? "mine" : "all"}
+          onChange={(v) => setOnlyMine(v === "mine")}
+          options={[
+            { id: "all", label: "All matches" },
+            { id: "mine", label: "My matches" },
+          ]}
+        />
       )}
+      {myId && <div style={{ height: 12 }} />}
       <div className="stack cols">
         {filtered.map((m) => (
           <HistoryItem key={m.id} match={m} playerById={playerById} focusId={myId} />
