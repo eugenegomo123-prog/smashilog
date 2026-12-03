@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ApiError, LEVELS, LEVEL_ICON, LEVEL_LABEL, type Level, type Player, type Session } from "../api";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  api,
+  ApiError,
+  LEVELS,
+  LEVEL_ICON,
+  LEVEL_LABEL,
+  rememberSessionCode,
+  type Level,
+  type Player,
+  type Session,
+} from "../api";
 import { PageSkeleton } from "../ui/Skeleton";
 import { Icon } from "../ui/Icon";
 import { SessionRow } from "../ui/SessionRow";
@@ -14,6 +24,7 @@ export default function ParticipantJoin() {
   const { id } = useParams();
   const sessionId = Number(id);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const isLoggedIn = api.isPlayerLoggedIn();
 
   const [session, setSession] = useState<Session | null>(null);
@@ -27,27 +38,45 @@ export default function ParticipantJoin() {
   const [accountLevel, setAccountLevel] = useState<Level | null>(null);
   const [nameSearch, setNameSearch] = useState("");
 
+  // A signed-in player joins with their account -- except in a private
+  // session, which is guests only: there they get the same guest screen as
+  // everyone else, and nothing they play counts towards their account.
+  // (Known once the session has loaded.)
+  const accountMode = isLoggedIn && session !== null && !session.isPrivate;
+
   useEffect(() => {
-    if (isLoggedIn) return;
-    const existing = localStorage.getItem(playerKey(sessionId));
-    if (existing) {
+    // A private session's link carries its secret code (?code=...). Remember it
+    // before asking for anything: every call about this session sends it (see
+    // sessionCode in api.ts), and without it the server answers "Not found".
+    const code = searchParams.get("code");
+    if (code) rememberSessionCode(sessionId, code);
+    // A guest who already picked a name here goes straight to the session.
+    if (!isLoggedIn && localStorage.getItem(playerKey(sessionId))) {
       navigate(`/session/${sessionId}`);
       return;
     }
     api.getSession(sessionId).then(setSession, leaveIfGone);
-    api.listPlayers(sessionId).then(setPlayers);
   }, [sessionId, isLoggedIn]);
 
   useEffect(() => {
-    if (!isLoggedIn) return;
-    api.getSession(sessionId).then(setSession, leaveIfGone);
-    api.getMe().then((me) => setAccountLevel(me.level));
-    api.getMyPlayerInSession(sessionId).then((p) => {
-      setAccountPlayer(p);
-      if (p?.approved) navigate(`/session/${sessionId}`);
-      else if (p && !p.approved) setRequested(true);
-    });
-  }, [sessionId, isLoggedIn]);
+    if (!session) return;
+    if (accountMode) {
+      api.getMe().then((me) => setAccountLevel(me.level));
+      api.getMyPlayerInSession(sessionId).then((p) => {
+        setAccountPlayer(p);
+        if (p?.approved) navigate(`/session/${sessionId}`);
+        else if (p && !p.approved) setRequested(true);
+      });
+      return;
+    }
+    // Guest screen (also a signed-in player in a private session, who may have
+    // already picked a name here on this phone).
+    if (isLoggedIn && localStorage.getItem(playerKey(sessionId))) {
+      navigate(`/session/${sessionId}`);
+      return;
+    }
+    api.listPlayers(sessionId).then(setPlayers);
+  }, [session, accountMode]);
 
   // A session that has been deleted would otherwise leave this page on its
   // loading screen forever (an old link or bookmark, say) -- go back to the list.
@@ -89,8 +118,9 @@ export default function ParticipantJoin() {
     }
   }
 
-  const backTo = isLoggedIn ? "/me" : "/join";
-  const backLabel = isLoggedIn ? "My account" : "All sessions";
+  // A private session isn't in the session list, so its guests go back Home.
+  const backTo = isLoggedIn ? "/me" : session?.isPrivate ? "/" : "/join";
+  const backLabel = isLoggedIn ? "My account" : session?.isPrivate ? "Home" : "All sessions";
 
   if (requested) {
     return (
@@ -105,14 +135,14 @@ export default function ParticipantJoin() {
         <p className="subtitle">
           Your join request is waiting for host approval. This page will move on automatically once approved.
         </p>
-        <PendingWatcher sessionId={sessionId} isAccount={isLoggedIn} />
+        <PendingWatcher sessionId={sessionId} isAccount={accountMode} />
       </div>
     );
   }
 
   if (!session) return <PageSkeleton list />;
 
-  if (isLoggedIn) {
+  if (accountMode) {
     return (
       <div className="screen">
         <Link className="back-link" to="/me">
@@ -151,13 +181,19 @@ export default function ParticipantJoin() {
 
   return (
     <div className="screen">
-      <Link className="back-link" to="/join">
+      <Link className="back-link" to={backTo}>
         <Icon name="chevron-left" size={16} />
-        All sessions
+        {backLabel}
       </Link>
       <div className="brand">
         <h1>{session.name}</h1>
       </div>
+      {session.isPrivate && (
+        <p className="subtitle">
+          Private session — everyone joins as a guest
+          {isLoggedIn ? ", so this won't count towards your account or rank." : "."}
+        </p>
+      )}
 
       <Segmented
         label="How to join"

@@ -293,8 +293,10 @@ export default function ParticipantSession() {
     // them -- the saved name points at nobody, and since "Join" skips straight
     // here whenever a name is saved, they could never pick another. Forget it
     // and, while the session is still running, send them back to choose again.
+    // (A private session is guests only, so this applies there even to a
+    // signed-in player.)
     const savedId = myIdRef.current;
-    if (savedId && !api.isPlayerLoggedIn() && !p.some((x) => x.id === savedId)) {
+    if (savedId && (s.isPrivate || !api.isPlayerLoggedIn()) && !p.some((x) => x.id === savedId)) {
       localStorage.removeItem(playerKey(sessionId));
       myIdRef.current = null;
       setMyId(null);
@@ -350,6 +352,25 @@ export default function ParticipantSession() {
         { id: "me", label: "Me", icon: "user" },
       ];
 
+  // Where the back link leads when it isn't just returning to Home. A private
+  // session isn't in any list or in an account's history, so its guests go
+  // back to the start screen and signed-in players to their account.
+  const loggedIn = api.isPlayerLoggedIn();
+  const exitTo = loggedIn
+    ? isEnded && !session.isPrivate
+      ? "/me?tab=history"
+      : "/me"
+    : session.isPrivate
+      ? "/"
+      : "/join";
+  const exitLabel = loggedIn
+    ? isEnded && !session.isPrivate
+      ? "My history"
+      : "My account"
+    : session.isPrivate
+      ? "Home"
+      : "All sessions";
+
   return (
     <div className="screen rail wide">
       {/* While the session is live and we're on any tab other than Home,
@@ -361,7 +382,7 @@ export default function ParticipantSession() {
           a normal back link again. */}
       <Link
         className="back-link"
-        to={api.isPlayerLoggedIn() ? (isEnded ? "/me?tab=history" : "/me") : "/join"}
+        to={exitTo}
         onClick={(e) => {
           if (!isEnded && tab !== "home") {
             e.preventDefault();
@@ -370,16 +391,10 @@ export default function ParticipantSession() {
         }}
       >
         <Icon name="chevron-left" size={16} />
-        {!isEnded && tab !== "home"
-          ? "Home"
-          : api.isPlayerLoggedIn()
-            ? isEnded
-              ? "My history"
-              : "My account"
-            : "All sessions"}
+        {!isEnded && tab !== "home" ? "Home" : exitLabel}
       </Link>
       {statusPopup && <StatusPopup message={statusPopup} onDismiss={() => setStatusPopup(null)} />}
-      <SessionHeader name={session.name} status={session.status} />
+      <SessionHeader name={session.name} status={session.status} isPrivate={session.isPrivate} />
 
       <div key={tab} className="tab-panel">
       {tab === "home" && (
@@ -434,8 +449,9 @@ export default function ParticipantSession() {
           onChanged={load}
           onSwitchName={
             // Guests only: an account is tied to its own player, so there's
-            // nobody else to switch to.
-            api.isPlayerLoggedIn()
+            // nobody else to switch to. (In a private session everyone is a
+            // guest, signed in or not.)
+            api.isPlayerLoggedIn() && !session.isPrivate
               ? undefined
               : () => {
                   localStorage.removeItem(playerKey(sessionId));

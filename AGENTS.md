@@ -78,6 +78,19 @@ here, update this file in the same change.
   them), `ParticipantSession` forgets it and sends them back to `/join/:id` to pick again; a deleted session (404)
   sends the browser back to `/join`. A guest can also do that themselves with "Not you?" on the Me tab (accounts
   don't get it — their player is tied to the login).
+- **Private sessions (link only, guests only).** The host can create a session as Private (`POST /api/sessions`
+  with `private: true`). It gets a random `sessions.joinCode` (null = an ordinary session) and its link is
+  `/join/<id>?code=<joinCode>` (`joinLink` in `src/api.ts`; host Settings shows it with a QR code, and no
+  registration QR). The server leaves private sessions out of `GET /api/sessions` (except for the host) and of
+  `/api/me/joinable-sessions`, and `GET /sessions/:id`, `/players`, `/matches` and joining (`POST /players`) answer
+  **404 unless the request carries the code** (`x-session-code` header) or comes from the host (`canSeeSession` in
+  `worker/index.ts`). The join page saves the code from the URL per session (`rememberSessionCode`) and `request()`
+  sends it with every `/sessions/<id>…` call. Everyone in a private session is a guest: the account join path is
+  refused there, `my-player` returns null, and signed-in players get the guest join screen (with a note that it
+  won't count towards their account) — so private sessions never touch accounts, ratings or account history.
+  Only the host ever receives `joinCode`; everyone else gets `isPrivate: true` and `joinCode: null`
+  (`presentSession`). The choice is made at creation and can't be changed later. Note the link (with its code)
+  is sent to the third-party QR image service like any join link.
 - A new player always starts `status: "inactive"` (joining isn't the same as having arrived), and `approved: false`
   unless the host added them. The host approves join requests and sets `level` (what the player asked for is kept
   in `requestedLevel`); `approved`, `name` and `level` are host-only. Status (`active` / `resting` / `inactive`),
@@ -226,6 +239,7 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   `ParticipantSession.tsx`, `RankAvatar` (both Ranking tabs) and the shared results image (`shareImage.ts`). Level
   icons are only used as level markers (roster, queue names, the "My level" row), never as a stand-in picture.
 - Usernames can change once every 30 days (`accounts.usernameChangedAt`).
+- `sessions.joinCode` is nullable text: set only for a private session (see "Private sessions" above).
 
 ## Frontend map
 

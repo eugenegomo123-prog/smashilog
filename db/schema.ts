@@ -78,6 +78,14 @@ export const sessions = pgTable("sessions", {
   // queue topped up: the rules live in worker/lib/autoqueue.ts, and
   // worker/lib/queue.ts's syncAutoQueue applies them to the database.
   autoQueue: boolean("auto_queue").notNull().default(false),
+  // Set only for a PRIVATE session: the secret part of its join link
+  // (/join/<id>?code=<joinCode>). Null = an ordinary session, listed for
+  // everyone. A private session is left out of every session list, its pages
+  // and data need this code (or the host) -- see canSeeSession in
+  // worker/index.ts -- and everyone in it joins as a guest. Chosen when the
+  // session is created and never changed afterwards. Nullable with no default,
+  // so existing sessions simply stay ordinary.
+  joinCode: text("join_code"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   endedAt: timestamp("ended_at"),
 });

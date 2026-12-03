@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   api,
+  joinLink,
   LEVELS,
   LEVEL_ICON,
   LEVEL_LABEL,
@@ -364,6 +365,7 @@ export default function HostSession() {
       <SessionHeader
         name={session.name}
         status={session.status}
+        isPrivate={session.isPrivate}
         action={
           <button
             type="button"
@@ -380,6 +382,7 @@ export default function HostSession() {
       {tab !== "courts" && (
         <p className="subtitle">
           {session.courtCount} courts · {players.filter((p) => p.approved).length} players
+          {session.isPrivate && " · Private (link only)"}
         </p>
       )}
       {error && <div className="error-text">{error}</div>}
@@ -1929,7 +1932,8 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
   const navigate = useNavigate();
   const [courtCount, setCourtCount] = useState(session.courtCount);
   const [copied, setCopied] = useState(false);
-  const joinUrl = `${window.location.origin}/join/${session.id}`;
+  // For a private session this carries the secret code (see joinLink).
+  const joinUrl = joinLink(session);
   const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(joinUrl)}`;
 
   const [regQr, setRegQr] = useState<{ url: string; expiresAt: number } | null>(null);
@@ -1964,7 +1968,13 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
     <div className="stack">
       <div className="card" style={{ textAlign: "center" }}>
         {/* First: it's what the host shows players during a session. */}
-        <label style={{ textAlign: "left" }}>Join link</label>
+        <label style={{ textAlign: "left" }}>{session.isPrivate ? "Private join link" : "Join link"}</label>
+        {session.isPrivate && (
+          <p className="subtitle" style={{ textAlign: "left", marginBottom: 6 }}>
+            This session isn't listed anywhere. Only people with this link (or QR code) can see or join it, and
+            everyone joins as a guest.
+          </p>
+        )}
         <img
           src={qrSrc}
           alt="QR code to join this session"
@@ -1978,35 +1988,39 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
         </button>
       </div>
 
-      <div className="card" style={{ textAlign: "center" }}>
-        <label style={{ textAlign: "left" }}>Player registration QR</label>
-        <p className="subtitle" style={{ marginBottom: 10 }}>
-          New players scan this to create their own account (separate from the join link above). Valid 24 hours —
-          regenerate anytime.
-        </p>
-        {regQr ? (
-          <>
-            <img
-              src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(regQr.url)}`}
-              alt="QR code for player registration"
-              width={180}
-              height={180}
-              style={{ borderRadius: 12, margin: "8px auto", display: "block" }}
-            />
-            <div className="caption-xs" style={{ marginBottom: 10 }}>
-              Valid until {formatDateTime(regQr.expiresAt)}
+      {/* Players in a private session are all guests, so no account sign-ups
+          from here. */}
+      {!session.isPrivate && (
+        <div className="card" style={{ textAlign: "center" }}>
+          <label style={{ textAlign: "left" }}>Player registration QR</label>
+          <p className="subtitle" style={{ marginBottom: 10 }}>
+            New players scan this to create their own account (separate from the join link above). Valid 24 hours —
+            regenerate anytime.
+          </p>
+          {regQr ? (
+            <>
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(regQr.url)}`}
+                alt="QR code for player registration"
+                width={180}
+                height={180}
+                style={{ borderRadius: 12, margin: "8px auto", display: "block" }}
+              />
+              <div className="caption-xs" style={{ marginBottom: 10 }}>
+                Valid until {formatDateTime(regQr.expiresAt)}
+              </div>
+            </>
+          ) : (
+            <div className="empty-state" style={{ padding: "12px 0" }}>
+              No active code yet — generate one below.
             </div>
-          </>
-        ) : (
-          <div className="empty-state" style={{ padding: "12px 0" }}>
-            No active code yet — generate one below.
-          </div>
-        )}
-        {regError && <div className="error-text" style={{ marginBottom: 8 }}>{regError}</div>}
-        <button className="btn small" onClick={generateRegQr} disabled={regLoading}>
-          {regLoading ? "Generating…" : regQr ? "Regenerate" : "Generate code"}
-        </button>
-      </div>
+          )}
+          {regError && <div className="error-text" style={{ marginBottom: 8 }}>{regError}</div>}
+          <button className="btn small" onClick={generateRegQr} disabled={regLoading}>
+            {regLoading ? "Generating…" : regQr ? "Regenerate" : "Generate code"}
+          </button>
+        </div>
+      )}
 
       <div className="card">
         <label>Number of courts</label>

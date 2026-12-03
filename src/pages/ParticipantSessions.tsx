@@ -14,8 +14,11 @@ export default function ParticipantSessions() {
     api.listSessions().then(setSessions);
   }, []);
 
-  const active = sessions?.filter((s) => s.status === "active") ?? [];
-  const ended = sessions?.filter((s) => s.status === "ended") ?? [];
+  // Private sessions are only listed for the host (whose browser may also be
+  // looking at this page) -- never here: they're opened through their link.
+  const listed = sessions?.filter((s) => !s.isPrivate) ?? [];
+  const active = listed.filter((s) => s.status === "active");
+  const ended = listed.filter((s) => s.status === "ended");
 
   return (
     <div className="screen">

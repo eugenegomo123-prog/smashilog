@@ -25,6 +25,43 @@ export interface Session {
   // Approved players in the session. Only the session lists (GET /api/sessions)
   // send it.
   playerCount?: number;
+  // A private session: left out of every session list, opened only through its
+  // link (/join/<id>?code=<joinCode>), and everyone in it joins as a guest.
+  isPrivate: boolean;
+  // The secret part of that link. Only the host receives it (null for everyone
+  // else) -- see presentSession in worker/index.ts.
+  joinCode: string | null;
+}
+
+// Private sessions: the link's code is remembered in this browser per session,
+// and request() below sends it with every call about that session (as
+// x-session-code), which is what lets the page load at all -- without it the
+// server answers "Not found".
+function sessionCodeKey(sessionId: number) {
+  return `smashilog_code_${sessionId}`;
+}
+
+export function rememberSessionCode(sessionId: number, code: string) {
+  try {
+    localStorage.setItem(sessionCodeKey(sessionId), code);
+  } catch {
+    // Storage unavailable: the code still works for this page load via the URL.
+  }
+}
+
+export function sessionCode(sessionId: number): string | null {
+  try {
+    return localStorage.getItem(sessionCodeKey(sessionId));
+  } catch {
+    return null;
+  }
+}
+
+// The link a player opens to join a session: the plain /join/<id> for an
+// ordinary one, with the secret code for a private one.
+export function joinLink(session: Pick<Session, "id" | "joinCode">): string {
+  const base = `${window.location.origin}/join/${session.id}`;
+  return session.joinCode ? `${base}?code=${encodeURIComponent(session.joinCode)}` : base;
 }
 
 export interface Player {
@@ -211,6 +248,11 @@ function dropExpiredLogins(): Promise<boolean> {
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const headers = authHeaders(new Headers(opts.headers));
   headers.set("Content-Type", "application/json");
+  // A call about one session (/sessions/<id>...) carries that session's
+  // private-link code, if this browser has one.
+  const sessionMatch = /^\/sessions\/(\d+)(?:\/|$|\?)/.exec(path);
+  const code = sessionMatch ? sessionCode(Number(sessionMatch[1])) : null;
+  if (code) headers.set("x-session-code", code);
   const res = await fetch(`/api${path}`, { ...opts, headers });
   if (!res.ok) {
     const raw = await res.text().catch(() => "");
@@ -474,8 +516,11 @@ export const api = {
     }),
 
   listSessions: () => request<Session[]>("/sessions"),
-  createSession: (name: string, courtCount: number) =>
-    request<Session>("/sessions", { method: "POST", body: JSON.stringify({ name, courtCount }) }),
+  createSession: (name: string, courtCount: number, isPrivate = false) =>
+    request<Session>("/sessions", {
+      method: "POST",
+      body: JSON.stringify({ name, courtCount, private: isPrivate }),
+    }),
   getSession: (id: number) => request<Session>(`/sessions/${id}`),
   updateSession: (id: number, updates: Partial<Pick<Session, "status" | "name" | "courtCount" | "autoQueue">>) =>
     request<Session>(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify(updates) }),

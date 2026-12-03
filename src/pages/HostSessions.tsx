@@ -5,12 +5,14 @@ import { Icon } from "../ui/Icon";
 import { SessionRow } from "../ui/SessionRow";
 import { ListSkeleton } from "../ui/Skeleton";
 import { sessionListSub } from "../ui/sessionListSub";
+import { Segmented } from "../ui/Segmented";
 
 export default function HostSessions() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [name, setName] = useState("");
   const [courtCount, setCourtCount] = useState(4);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
 
@@ -31,7 +33,7 @@ export default function HostSessions() {
     setError("");
     setCreating(true);
     try {
-      const session = await api.createSession(name.trim(), courtCount);
+      const session = await api.createSession(name.trim(), courtCount, isPrivate);
       navigate(`/host/sessions/${session.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create session");
@@ -89,6 +91,23 @@ export default function HostSessions() {
               >
                 <Icon name="plus" size={20} />
               </button>
+            </div>
+          </div>
+          <div>
+            <label>Who can join</label>
+            <Segmented
+              label="Who can join"
+              value={isPrivate ? "private" : "open"}
+              onChange={(v) => setIsPrivate(v === "private")}
+              options={[
+                { id: "open", label: "Open" },
+                { id: "private", label: "Private (link only)" },
+              ]}
+            />
+            <div className="caption" style={{ marginTop: 6 }}>
+              {isPrivate
+                ? "Not listed anywhere — only people you send the link to can see or join it. Everyone joins as a guest (no accounts, no rank changes)."
+                : "Listed under Join a Session for everyone."}
             </div>
           </div>
           {error && <div className="error-text">{error}</div>}

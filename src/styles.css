@@ -776,6 +776,20 @@ button.back-link {
   background: var(--inactive-bg);
 }
 
+/* The lock badge next to LIVE on a private (link-only) session. */
+.private-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 197, 61, 0.35);
+  background: var(--resting-bg);
+  color: var(--gold);
+}
+
 .live-pill i {
   position: relative;
   width: 7px;

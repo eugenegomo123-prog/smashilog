@@ -34,8 +34,40 @@ import { normalizeCourts, resizeCourts, type Court } from "./lib/courts";
 // that includes a session goes through this rather than returning the raw
 // row, so the client never has to deal with an older session's legacy
 // plain-string court list.
-function presentSession<T extends { courtLabels: unknown }>(session: T): T & { courtLabels: Court[] } {
-  return { ...session, courtLabels: normalizeCourts(session.courtLabels) };
+//
+// Private sessions: `isPrivate` tells the app whether it is one, and the
+// secret `joinCode` itself is only sent to the host (withJoinCode), who needs
+// it for the share link -- everyone else gets null.
+function presentSession<T extends { courtLabels: unknown; joinCode: string | null }>(
+  session: T,
+  opts: { withJoinCode?: boolean } = {},
+) {
+  const { joinCode, ...rest } = session;
+  return {
+    ...rest,
+    courtLabels: normalizeCourts(session.courtLabels) as Court[],
+    isPrivate: joinCode != null,
+    joinCode: opts.withJoinCode ? joinCode : null,
+  };
+}
+
+// A private session (joinCode set) is only for people who have its link: the
+// app sends the code it was opened with as the x-session-code header (see
+// sessionCode in src/api.ts). The host always gets in. Everyone else is told
+// "Not found", exactly like for a session that doesn't exist, so a private
+// session can't be found by trying session numbers.
+async function canSeeSession(req: Request, env: Bindings, session: { joinCode: string | null }): Promise<boolean> {
+  if (session.joinCode == null) return true;
+  if (req.headers.get("x-session-code") === session.joinCode) return true;
+  return requireHost(req, hostSecret(env));
+}
+
+// The secret part of a private session's link: 10 characters from an alphabet
+// without look-alikes (no 0/o, 1/l/i), about 49 bits -- far too many to guess.
+function newJoinCode(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
 // Bindings available on `c.env`, set in wrangler.jsonc / as Worker secrets.
@@ -344,7 +376,11 @@ app.get("/api/me/joinable-sessions", async (c) => {
   const accountId = secret ? await requirePlayer(c.req.raw, secret) : null;
   if (!accountId) return c.text("Unauthorized", 401);
   const db = getDb(c.env.DATABASE_URL);
-  const activeSessions = await db.select().from(sessions).where(eq(sessions.status, "active"));
+  // Private sessions are never offered here: they're joined through their
+  // link, as a guest.
+  const activeSessions = (await db.select().from(sessions).where(eq(sessions.status, "active"))).filter(
+    (s) => s.joinCode == null,
+  );
   const myRows = await db.select().from(players).where(eq(players.accountId, accountId));
   const myBySession = new Map(myRows.map((p) => [p.sessionId, p]));
 
@@ -564,7 +600,11 @@ app.post("/api/host/registration-token", async (c) => {
 // GET/POST /api/sessions
 app.get("/api/sessions", async (c) => {
   const db = getDb(c.env.DATABASE_URL);
-  const all = await db.select().from(sessions).orderBy(desc(sessions.createdAt));
+  // Private sessions are only listed for the host.
+  const isHost = await requireHost(c.req.raw, hostSecret(c.env));
+  const all = (await db.select().from(sessions).orderBy(desc(sessions.createdAt))).filter(
+    (s) => isHost || s.joinCode == null,
+  );
   // How many approved players each session has, for the session lists ("Dec 3
   // · 14 players"). One small query for every session at once (just the
   // session id of each approved player) rather than one query per session.
@@ -574,7 +614,7 @@ app.get("/api/sessions", async (c) => {
     .where(eq(players.approved, true));
   const counts = new Map<number, number>();
   for (const row of approvedRows) counts.set(row.sessionId, (counts.get(row.sessionId) ?? 0) + 1);
-  return c.json(all.map((s) => ({ ...presentSession(s), playerCount: counts.get(s.id) ?? 0 })));
+  return c.json(all.map((s) => ({ ...presentSession(s, { withJoinCode: isHost }), playerCount: counts.get(s.id) ?? 0 })));
 });
 
 app.post("/api/sessions", async (c) => {
@@ -585,11 +625,13 @@ app.post("/api/sessions", async (c) => {
   const courtCount = Math.max(1, Number(body.courtCount) || 4);
   if (!name) return c.json({ error: "Session name is required" }, 400);
   const courtLabels = resizeCourts([], courtCount);
+  // "private": true makes a link-only session (see sessions.joinCode).
+  const joinCode = body.private === true ? newJoinCode() : null;
   const [created] = await db
     .insert(sessions)
-    .values({ name, courtCount, courtLabels, status: "active" })
+    .values({ name, courtCount, courtLabels, status: "active", joinCode })
     .returning();
-  return c.json(presentSession(created), 201);
+  return c.json(presentSession(created, { withJoinCode: true }), 201);
 });
 
 // GET/PATCH/DELETE /api/sessions/:id
@@ -599,7 +641,9 @@ app.get("/api/sessions/:id", async (c) => {
   const db = getDb(c.env.DATABASE_URL);
   const [session] = await db.select().from(sessions).where(eq(sessions.id, id));
   if (!session) return c.text("Not found", 404);
-  return c.json(presentSession(session));
+  if (!(await canSeeSession(c.req.raw, c.env, session))) return c.text("Not found", 404);
+  const isHost = await requireHost(c.req.raw, hostSecret(c.env));
+  return c.json(presentSession(session, { withJoinCode: isHost }));
 });
 
 app.patch("/api/sessions/:id", async (c) => {
@@ -645,7 +689,7 @@ app.patch("/api/sessions/:id", async (c) => {
   if (updates.autoQueue === true || updates.courtCount !== undefined || updates.status === "active") {
     await syncAutoQueueQuietly(db, id);
   }
-  return c.json(presentSession(updated));
+  return c.json(presentSession(updated, { withJoinCode: true }));
 });
 
 app.delete("/api/sessions/:id", async (c) => {
@@ -697,7 +741,7 @@ app.patch("/api/sessions/:id/courts/:courtId", async (c) => {
     .set({ courtLabels: updatedCourts })
     .where(eq(sessions.id, sessionId))
     .returning();
-  return c.json(presentSession(updated));
+  return c.json(presentSession(updated, { withJoinCode: true }));
 });
 
 // GET/POST /api/sessions/:id/players
@@ -736,6 +780,8 @@ app.get("/api/sessions/:id/players", async (c) => {
   const sessionId = Number(c.req.param("id"));
   if (!Number.isFinite(sessionId)) return c.text("Invalid session id", 400);
   const db = getDb(c.env.DATABASE_URL);
+  const [session] = await db.select({ joinCode: sessions.joinCode }).from(sessions).where(eq(sessions.id, sessionId));
+  if (session && !(await canSeeSession(c.req.raw, c.env, session))) return c.text("Not found", 404);
   const list = await db
     .select(PLAYER_LIST_COLUMNS)
     .from(players)
@@ -803,6 +849,8 @@ app.post("/api/sessions/:id/players", async (c) => {
   const sessionId = Number(c.req.param("id"));
   if (!Number.isFinite(sessionId)) return c.text("Invalid session id", 400);
   const db = getDb(c.env.DATABASE_URL);
+  const [session] = await db.select({ joinCode: sessions.joinCode }).from(sessions).where(eq(sessions.id, sessionId));
+  if (!session || !(await canSeeSession(c.req.raw, c.env, session))) return c.text("Not found", 404);
   const body = await c.req.json().catch(() => ({}));
   const isHost = await requireHost(c.req.raw, hostSecret(c.env));
   const requestedLevel = LEVELS.includes(body.requestedLevel) ? body.requestedLevel : "C";
@@ -811,9 +859,12 @@ app.post("/api/sessions/:id/players", async (c) => {
   // in the body -- that's how the account-based "request to join" call always
   // works. Checked independently of isHost, since the same browser could be
   // logged in as both host and a personal player account.
+  // A private session is guests only, so it never takes this path (the app
+  // shows the guest join screen there even to a signed-in player).
   const typedName = typeof body.name === "string" ? body.name.trim() : "";
   const secret = playerAuthSecret(c.env);
-  const accountId = !typedName && secret ? await requirePlayer(c.req.raw, secret) : null;
+  const accountId =
+    !typedName && secret && session.joinCode == null ? await requirePlayer(c.req.raw, secret) : null;
   if (accountId) {
     const [existingRow] = await db
       .select()
@@ -876,6 +927,9 @@ app.get("/api/sessions/:id/my-player", async (c) => {
   const accountId = secret ? await requirePlayer(c.req.raw, secret) : null;
   if (!accountId) return c.json({ player: null });
   const db = getDb(c.env.DATABASE_URL);
+  // Accounts never have a row in a private session (guests only).
+  const [session] = await db.select({ joinCode: sessions.joinCode }).from(sessions).where(eq(sessions.id, sessionId));
+  if (!session || session.joinCode != null) return c.json({ player: null });
   const [player] = await db
     .select()
     .from(players)
@@ -888,6 +942,8 @@ app.get("/api/sessions/:id/matches", async (c) => {
   const sessionId = Number(c.req.param("id"));
   if (!Number.isFinite(sessionId)) return c.text("Invalid session id", 400);
   const db = getDb(c.env.DATABASE_URL);
+  const [session] = await db.select({ joinCode: sessions.joinCode }).from(sessions).where(eq(sessions.id, sessionId));
+  if (session && !(await canSeeSession(c.req.raw, c.env, session))) return c.text("Not found", 404);
 
   const all = await db.select().from(matches).where(eq(matches.sessionId, sessionId));
   const ongoing = all.filter((m) => m.status === "ongoing");
