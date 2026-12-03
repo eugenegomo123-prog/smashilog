@@ -2269,13 +2269,22 @@ button.back-link {
   vertical-align: middle;
 }
 
+/* Podium names wrap onto a second line rather than being cut with "…", so
+   even a long name stays readable on a narrow phone (the streak 🔥 follows on
+   whichever line has room). */
 .podium-name {
   font-weight: 700;
   font-size: 13px;
+  line-height: 1.25;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.podium-name .name-link {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  text-align: center;
 }
 
 /* A player's name on the Ranking tab's podium/table, tappable to drill into
@@ -2288,13 +2297,15 @@ button.back-link {
    genuinely don't fit instead of always cutting off at the same width
    regardless of screen size. */
 /* No link underline: the leaderboard rows under the podium are tappable too
-   and never had one, so the podium names now match them. The padding (cancelled
-   by the negative margin, so nothing moves) makes the name easier to hit. */
+   and never had one, so the podium names now match them. Keep padding and
+   margin at 0: with max-width: 100% (measured against .podium-name, which is
+   itself only as wide as the name), any padding here squeezes the text and
+   cut short names like "Eugene" down to "Eu…". */
 .name-link {
   background: none;
   border: none;
-  padding: 8px 6px;
-  margin: -8px -6px;
+  padding: 0;
+  margin: 0;
   font: inherit;
   color: inherit;
   text-decoration: none;
