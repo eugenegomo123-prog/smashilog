@@ -21,7 +21,8 @@ import { PageSkeleton } from "../ui/Skeleton";
 import { Icon } from "../ui/Icon";
 import { BottomNav, type NavItem } from "../ui/BottomNav";
 import { SessionHeader } from "../ui/SessionHeader";
-import { StatTiles } from "../ui/StatTiles";
+import { StatStrip } from "../ui/StatTiles";
+import { Segmented } from "../ui/Segmented";
 import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt } from "../ui/CourtParts";
 import { courtSlots, eligiblePoolFor, myQueuedMatch, type MyQueuedMatch } from "../ui/live";
@@ -383,12 +384,9 @@ export default function ParticipantSession() {
       <div key={tab} className="tab-panel">
       {tab === "home" && (
         <div>
-          <StatTiles
-            players={players.filter((p) => p.approved).length}
-            courtsInPlay={matchData.ongoing.length}
-            courtCount={session.courtCount}
-            waiting={eligiblePoolFor(players, matchData.ongoing, matchData.queued).length}
-          />
+          {/* The player's own card first -- "where do I go / when am I up" is
+              what they open the app for -- then the session numbers on one
+              line, then the courts. */}
           <div className="stack">
             {me && (
               <HomeStatus
@@ -400,6 +398,10 @@ export default function ParticipantSession() {
                 autoQueue={session.autoQueue}
               />
             )}
+            <StatStrip
+              players={players.filter((p) => p.approved).length}
+              waiting={eligiblePoolFor(players, matchData.ongoing, matchData.queued).length}
+            />
             <div className="section-head" style={{ marginBottom: 0 }}>
               <span className="section-title">Courts</span>
               <span className="caption">
@@ -425,7 +427,23 @@ export default function ParticipantSession() {
           />
         </div>
       )}
-      {tab === "me" && me && <MeTab player={me} players={players} onChanged={load} />}
+      {tab === "me" && me && (
+        <MeTab
+          player={me}
+          players={players}
+          onChanged={load}
+          onSwitchName={
+            // Guests only: an account is tied to its own player, so there's
+            // nobody else to switch to.
+            api.isPlayerLoggedIn()
+              ? undefined
+              : () => {
+                  localStorage.removeItem(playerKey(sessionId));
+                  navigate(`/join/${sessionId}`);
+                }
+          }
+        />
+      )}
       {tab === "queue" && (
         <QueueTab
           queued={matchData.queued}
@@ -769,25 +787,88 @@ function HomeStatus({
 }
 
 // The Me tab: who I'm signed in as, and my own settings for this session
-// (level read-only, status, preferred partner, playing mode).
+// (level read-only, status, preferred partner, playing mode). Status and
+// playing mode are big one-tap switches (Segmented) rather than dropdowns:
+// status is the thing players change most often, mid-session.
+const STATUS_HINT: Record<Player["status"], string> = {
+  active: "You're in the rotation for the next matches.",
+  resting: "Taking a break — you'll be skipped until you switch back.",
+  inactive: "Not here right now — you won't be put in any match.",
+};
+
 function MeTab({
   player,
   players,
   onChanged,
+  onSwitchName,
 }: {
   player: Player;
   players: Player[];
   onChanged: () => void;
+  // Set for guests: forget this name on this phone and pick another one
+  // (for when someone tapped the wrong name on the join screen).
+  onSwitchName?: () => void;
 }) {
   const others = players
     .filter((p) => p.approved && p.id !== player.id)
     .sort((a, b) => a.name.localeCompare(b.name));
+  // What was just tapped, shown straight away while the change is saved (the
+  // page reloads the real value right after).
+  const [pendingStatus, setPendingStatus] = useState<Player["status"] | null>(null);
+  const [pendingMode, setPendingMode] = useState<PlayingMode | null>(null);
+  const [error, setError] = useState("");
+  const status = pendingStatus ?? player.status;
+  const mode = pendingMode ?? player.playingMode;
+
+  async function save(updates: Partial<Pick<Player, "status" | "playingMode">>, clear: () => void) {
+    setError("");
+    try {
+      await api.updatePlayer(player.id, updates);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save that change");
+    } finally {
+      clear();
+    }
+  }
 
   return (
     <div className="stack">
+      <div className="card row between" style={{ alignItems: "center" }}>
+        <div style={{ minWidth: 0 }}>
+          <div className="caption">Signed in as</div>
+          <div style={{ fontSize: 20, fontWeight: 700 }}>{player.name}</div>
+        </div>
+        {onSwitchName && (
+          <button type="button" className="btn small" onClick={onSwitchName}>
+            Not you?
+          </button>
+        )}
+      </div>
       <div className="card">
-        <div className="caption">Signed in as</div>
-        <div style={{ fontSize: 20, fontWeight: 700 }}>{player.name}</div>
+        <label>My status</label>
+        <Segmented
+          label="My status"
+          value={status}
+          disabled={pendingStatus !== null}
+          options={[
+            { id: "active", label: "Active", tone: "good" },
+            { id: "resting", label: "Resting", tone: "warn" },
+            { id: "inactive", label: "Inactive", tone: "muted" },
+          ]}
+          onChange={(next) => {
+            setPendingStatus(next);
+            save({ status: next }, () => setPendingStatus(null));
+          }}
+        />
+        <div className="subtitle" style={{ marginTop: 8, marginBottom: 0 }}>
+          {STATUS_HINT[status]}
+        </div>
+        {error && (
+          <div className="error-text" style={{ marginTop: 6 }}>
+            {error}
+          </div>
+        )}
       </div>
       <div className="card">
         <label>My level</label>
@@ -804,18 +885,23 @@ function MeTab({
         </div>
       </div>
       <div className="card">
-        <label>My status</label>
-        <select
-          value={player.status}
-          onChange={async (e) => {
-            await api.updatePlayer(player.id, { status: e.target.value as Player["status"] });
-            onChanged();
+        <label>Playing mode</label>
+        <Segmented
+          label="Playing mode"
+          value={mode}
+          disabled={pendingMode !== null}
+          options={[
+            { id: "competitive", label: "🏆 Competitive" },
+            { id: "chill", label: "😎 Chill" },
+          ]}
+          onChange={(next) => {
+            setPendingMode(next);
+            save({ playingMode: next }, () => setPendingMode(null));
           }}
-        >
-          <option value="active">Active — put me in the rotation</option>
-          <option value="resting">Resting</option>
-          <option value="inactive">Inactive</option>
-        </select>
+        />
+        <div className="subtitle" style={{ marginTop: 8, marginBottom: 0 }}>
+          {mode === "chill" ? "Just for fun — you're left out of the ranking." : "You're in the ranking."}
+        </div>
       </div>
       <div className="card">
         <label>Preferred partner</label>
@@ -833,19 +919,6 @@ function MeTab({
               {p.name}
             </option>
           ))}
-        </select>
-      </div>
-      <div className="card">
-        <label>Playing mode</label>
-        <select
-          value={player.playingMode}
-          onChange={async (e) => {
-            await api.updatePlayer(player.id, { playingMode: e.target.value as PlayingMode });
-            onChanged();
-          }}
-        >
-          <option value="competitive">🏆 I'm competitive — put me in the ranking</option>
-          <option value="chill">😎 I'm chilling (unranked)</option>
         </select>
       </div>
     </div>

@@ -983,6 +983,74 @@ button.back-link {
 }
 
 /* Players / Courts / Waiting. */
+/* One-line version of the tiles for the player's Home (StatStrip): the
+   player's own court / next match card goes first, so the session numbers
+   shrink to a single quiet line under it. */
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.stat-strip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stat-strip b {
+  color: var(--text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The shared "pick one" switch (src/ui/Segmented.tsx). */
+.seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seg-btn:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 1px;
+}
+
+.seg-btn.on.good { background: var(--accent); color: var(--accent-ink); }
+.seg-btn.on.warn { background: var(--resting); color: #2a1d00; }
+.seg-btn.on.muted { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+
+.seg-btn:disabled { cursor: default; opacity: 0.6; }
+
+/* Smaller variant for filters at the top of a list. */
+.seg.sm .seg-btn {
+  min-height: 40px;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+
 .stat-tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
