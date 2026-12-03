@@ -27,6 +27,7 @@ import { courtSlots, eligiblePoolFor } from "../ui/live";
 import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
+import { formatDateLong, formatDateTime } from "../dates";
 // Pure, dependency-free scoring module shared with the Worker's matchmaking
 // generator (worker/lib/regenerate.ts) -- imported directly rather than
 // duplicated so the grade shown here always matches the logic that actually
@@ -181,11 +182,7 @@ function buildAwards(players: Player[], history: Match[]) {
 // the date line and hands off already-computed session data.
 function resultsDateLabel(session: Session): string {
   const prefix = session.status === "ended" ? "Final results" : "Standings so far";
-  const date = new Date(session.endedAt ?? session.createdAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  const date = formatDateLong(session.endedAt ?? session.createdAt);
   return `${prefix} · ${date}`;
 }
 
@@ -223,7 +220,7 @@ function suggestionReason(match: Match, pool: Player[], quality: MatchQuality | 
   } else if (quality.grade === "uneven") {
     skillClause = "Wider level spread, but this is the closest balanced matchup among the available players";
   } else {
-    skillClause = "A wide skill gap -- the closest matchup the current pool can offer right now";
+    skillClause = "A wide skill gap — the closest matchup the current pool can offer right now";
   }
 
   // Same precedence as the rotation-fairness tier itself (least-played, then
@@ -1515,7 +1512,7 @@ function RankingTab({
                       {p.wins}W · {p.losses}L
                     </span>
                   }
-                  winPct={p.gamesPlayed ? Math.round((p.wins / p.gamesPlayed) * 100) : 0}
+                  winPct={p.gamesPlayed ? Math.round((p.wins / p.gamesPlayed) * 100) : null}
                   avgDiff={avgDiff}
                   onClick={() => setViewingPlayer(p)}
                 />
@@ -1693,7 +1690,7 @@ function HistoryTab({
     if (!ratingRollback || ratingRollback.skipped.length === 0) return;
     const names = ratingRollback.skipped.map((s) => s.username).join(", ");
     const reason = ratingRollback.skipped[0].reason; // same reason for every skipped entry today
-    setNote(`Match deleted. ${names}'s rating wasn't rolled back -- ${reason}, so it's left as-is.`);
+    setNote(`Match deleted. ${names}'s rating wasn't rolled back — ${reason}, so it's left as-is.`);
     setTimeout(() => setNote(""), 8000);
   }
 
@@ -1897,7 +1894,7 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
               style={{ borderRadius: 12, margin: "8px auto", display: "block" }}
             />
             <div className="caption-xs" style={{ marginBottom: 10 }}>
-              Valid until {new Date(regQr.expiresAt).toLocaleString()}
+              Valid until {formatDateTime(regQr.expiresAt)}
             </div>
           </>
         ) : (

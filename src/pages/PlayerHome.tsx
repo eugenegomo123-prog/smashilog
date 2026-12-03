@@ -11,6 +11,7 @@ import { RankLegend, RankRow } from "../ui/RankRows";
 import { SessionRow } from "../ui/SessionRow";
 import { OverallRecordCard, type OverallRecordStats } from "../overallRecord";
 import { PartnerStatsPreview, type PartnerStatsData } from "../partnerStats";
+import { formatDate, formatDateLong } from "../dates";
 
 type Tab = "stats" | "rank" | "ranking" | "history" | "account";
 const TABS: Tab[] = ["stats", "rank", "ranking", "history", "account"];
@@ -275,7 +276,7 @@ function RankingTab() {
           <RankLegend />
           <div className="rank-list">
             {rest.map((e, i) => {
-              const winPct = e.gamesPlayed ? Math.round((e.wins / e.gamesPlayed) * 100) : 0;
+              const winPct = e.gamesPlayed ? Math.round((e.wins / e.gamesPlayed) * 100) : null;
               const avgDiff = e.gamesPlayed ? (e.pointsFor - e.pointsAgainst) / e.gamesPlayed : 0;
               const badgeSrc = TIER_BADGE_IMAGE[e.tier] ?? TIER_BADGE_IMAGE.Fledgling;
               return (
@@ -506,7 +507,7 @@ function RankTrendChart({ points }: { points: RatingHistoryPoint[] }) {
   const linePoints = points.map((p, i) => `${xFor(i)},${yFor(p.rankScore)}`).join(" ");
 
   const dateLabel = (iso: string) =>
-    new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    formatDate(iso);
 
   return (
     <div className="card">
@@ -680,7 +681,7 @@ function HistoryTab() {
               {h.rank > 0 && <small>of {h.totalRanked}</small>}
             </span>
           }
-          sub={`${new Date(h.endedAt ?? h.createdAt).toLocaleDateString()} · ${h.wins}W-${h.losses}L · ${h.gamesPlayed} games · ${h.pointsFor} pts`}
+          sub={`${formatDate(h.endedAt ?? h.createdAt)} · ${h.wins}W-${h.losses}L · ${h.gamesPlayed} games · ${h.pointsFor} pts`}
           onClick={() => navigate(`/session/${h.sessionId}`)}
         />
       ))}
@@ -870,11 +871,11 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <label style={{ marginBottom: 6 }}>Profile picture</label>
           <div className="subtitle" style={{ marginTop: 2, marginBottom: 8 }}>
-            Shown wherever you play -- your match, courts, queue, ranking, and your profile.
+            Shown wherever you play — your match, courts, queue, ranking, and your profile.
           </div>
           <div className="row" style={{ gap: 8 }}>
             <label className="btn small" style={{ cursor: "pointer" }}>
-              {uploading ? "Uploading…" : "Change photo"}
+              {uploading ? "Uploading…" : me?.pictureUpdatedAt ? "Change photo" : "Add photo"}
               <input
                 type="file"
                 accept="image/*"
@@ -883,9 +884,13 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
                 disabled={uploading || !me}
               />
             </label>
-            <button type="button" className="btn small" onClick={removePicture} disabled={uploading || !me}>
-              Remove
-            </button>
+            {/* Only when there is a photo to remove -- with none, the circle
+                already shows the initials and "Remove" would do nothing. */}
+            {me?.pictureUpdatedAt && (
+              <button type="button" className="btn small" onClick={removePicture} disabled={uploading}>
+                Remove
+              </button>
+            )}
           </div>
           {pictureError && <div className="error-text" style={{ marginTop: 6 }}>{pictureError}</div>}
         </div>
@@ -894,7 +899,7 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
       <div className="card">
         <label>Your level</label>
         <div className="subtitle" style={{ marginTop: 2, marginBottom: 10 }}>
-          Used to fill in "Requested level" automatically the next time you request to join a session --
+          Used to fill in "Requested level" automatically the next time you request to join a session —
           no more picking it each time.
         </div>
         <select
@@ -932,7 +937,7 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
         {usernameWaitUntil ? (
           <div className="subtitle" style={{ marginBottom: 0 }}>
             You can change your username again on{" "}
-            {usernameWaitUntil.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.
+            {formatDateLong(usernameWaitUntil)}.
           </div>
         ) : (
           <form className="stack" onSubmit={submitUsername}>
@@ -1006,7 +1011,7 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
         <label>Delete account</label>
         <div className="subtitle" style={{ marginTop: 2, marginBottom: 10 }}>
           Your login goes away for good. Past matches and scores stay in session history, same as a guest
-          player's would -- they just won't be tied to a login anymore.
+          player's would — they just won't be tied to a login anymore.
         </div>
         <form className="stack" onSubmit={deleteAccount}>
           <input

@@ -575,6 +575,8 @@ label {
   cursor: pointer;
   font-size: 15px;
   min-height: 48px;
+  /* A <Link> styled as a button ("Show all") must not get the link underline. */
+  text-decoration: none;
   transition: transform 0.08s ease, background 0.15s ease;
 }
 
@@ -1911,6 +1913,10 @@ button.back-link {
   font-weight: 800;
 }
 
+.rank-pct.muted {
+  color: var(--muted);
+}
+
 .rank-diff {
   font-size: 12px;
   font-weight: 700;
@@ -2318,6 +2324,23 @@ button.back-link {
 .hist-score i {
   font-style: normal;
   color: var(--muted);
+}
+
+/* When the card is from someone's point of view (their own History, or a
+   player's matches), the score box takes the colour of THEIR result: green
+   for a win, red for a loss. Matches they weren't in stay neutral. */
+.hist.won .hist-score {
+  background: var(--good-bg);
+  border-color: rgba(46, 229, 127, 0.35);
+}
+
+.hist.lost .hist-score {
+  background: var(--bad-bg);
+  border-color: rgba(255, 107, 107, 0.35);
+}
+
+.hist.lost .hist-score b.w {
+  color: var(--bad);
 }
 
 .hist-main {

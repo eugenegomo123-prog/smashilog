@@ -28,6 +28,7 @@ import { courtSlots, eligiblePoolFor, myQueuedMatch, type MyQueuedMatch } from "
 import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
+import { formatDateLong } from "../dates";
 
 type Tab = "home" | "queue" | "ranking" | "history" | "me";
 
@@ -174,11 +175,7 @@ function buildAwards(players: Player[], history: Match[]) {
 // line and hands off already-computed session data.
 function resultsDateLabel(session: Session): string {
   const prefix = session.status === "ended" ? "Final results" : "Standings so far";
-  const date = new Date(session.endedAt ?? session.createdAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  const date = formatDateLong(session.endedAt ?? session.createdAt);
   return `${prefix} · ${date}`;
 }
 
@@ -1037,7 +1034,7 @@ function RankingTab({
                       {p.wins}W · {p.losses}L
                     </span>
                   }
-                  winPct={p.gamesPlayed ? Math.round((p.wins / p.gamesPlayed) * 100) : 0}
+                  winPct={p.gamesPlayed ? Math.round((p.wins / p.gamesPlayed) * 100) : null}
                   avgDiff={avgDiff}
                   isMe={p.id === myId}
                   onClick={() => setViewingPlayer(p)}

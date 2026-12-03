@@ -122,7 +122,7 @@ export default function ParticipantJoin() {
             {accountLevel ? `${LEVEL_ICON[accountLevel]} ${accountLevel} · ${LEVEL_LABEL[accountLevel]}` : "Loading…"}
           </div>
           <div className="subtitle" style={{ marginTop: 6 }}>
-            Set in your account settings -- change it there any time.
+            Set in your account settings — change it there any time.
           </div>
         </div>
         {error && (

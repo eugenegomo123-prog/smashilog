@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import type { Match, Player } from "../api";
 import { Icon } from "./Icon";
+import { formatDateLong, formatDateTime, formatTime } from "../dates";
 
 // A finished match as a compact card that opens up when tapped.
 //
@@ -18,14 +19,6 @@ function names(ids: number[], playerById: Lookup) {
   return ids.map((id) => playerById(id)?.name ?? "?").join(" & ");
 }
 
-// "2:35 PM" for today, "12 Jul, 2:35 PM" for anything older -- much shorter
-// than the full toLocaleString() date the cards used to print.
-function shortWhen(iso: string) {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (d.toDateString() === new Date().toDateString()) return time;
-  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
-}
 
 export function HistoryItem({
   match,
@@ -100,7 +93,7 @@ export function HistoryItem({
           <span className="hist-meta">
             {result && <span className={`hist-res ${result}`}>{result === "won" ? "Won" : result === "lost" ? "Lost" : "Tied"}</span>}
             {match.courtLabel && <span>{match.courtLabel}</span>}
-            <span>{shortWhen(when)}</span>
+            <span>{formatDateTime(when)}</span>
           </span>
         </span>
         <Icon name="chevron-down" size={20} className="hist-chev" />
@@ -112,7 +105,7 @@ export function HistoryItem({
       {shown && (
         <div className="hist-body" id={bodyId}>
           <div className="court-label">
-            {match.courtLabel} · {new Date(when).toLocaleString()}
+            {match.courtLabel} · {formatDateLong(when)}, {formatTime(when)}
           </div>
           <div className={`hist-team${winner === 1 ? " win" : ""}${mine === 1 ? " mine" : ""}`}>
             <span className="hist-names">{t1}</span>
