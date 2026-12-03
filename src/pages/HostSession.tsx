@@ -27,6 +27,8 @@ import { courtSlots, eligiblePoolFor } from "../ui/live";
 import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
+import { Segmented } from "../ui/Segmented";
+import { Fold } from "../ui/Fold";
 import { formatDateLong, formatDateTime } from "../dates";
 // Pure, dependency-free scoring module shared with the Worker's matchmaking
 // generator (worker/lib/regenerate.ts) -- imported directly rather than
@@ -451,6 +453,8 @@ function PlayersTab({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<Player["status"] | null>(null);
   const [modeFilter, setModeFilter] = useState<PlayingMode | null>(null);
+  // The one roster row that's open for editing, if any.
+  const [openId, setOpenId] = useState<number | null>(null);
   const filtersActive = statusFilter !== null || modeFilter !== null;
   const approved = [...players.filter((p) => p.approved)].sort((a, b) => a.name.localeCompare(b.name));
   const filteredApproved = approved
@@ -526,135 +530,43 @@ function PlayersTab({
         placeholder="Search players…"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        style={{ marginBottom: 12 }}
+        style={{ marginBottom: 10 }}
       />
-      <div className="row" style={{ marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
-        <button className={`btn small ${statusFilter === null ? "primary" : ""}`} onClick={() => setStatusFilter(null)}>
-          All statuses
-        </button>
-        <button className={`btn small ${statusFilter === "active" ? "primary" : ""}`} onClick={() => setStatusFilter("active")}>
-          Active
-        </button>
-        <button className={`btn small ${statusFilter === "resting" ? "primary" : ""}`} onClick={() => setStatusFilter("resting")}>
-          Resting
-        </button>
-        <button className={`btn small ${statusFilter === "inactive" ? "primary" : ""}`} onClick={() => setStatusFilter("inactive")}>
-          Inactive
-        </button>
+      <div className="stack" style={{ gap: 8, marginBottom: 12 }}>
+        <Segmented
+          className="sm"
+          label="Filter by status"
+          value={statusFilter ?? "all"}
+          onChange={(v) => setStatusFilter(v === "all" ? null : v)}
+          options={[
+            { id: "all", label: "All" },
+            { id: "active", label: "Active" },
+            { id: "resting", label: "Resting" },
+            { id: "inactive", label: "Inactive" },
+          ]}
+        />
+        <Segmented
+          className="sm"
+          label="Filter by playing mode"
+          value={modeFilter ?? "all"}
+          onChange={(v) => setModeFilter(v === "all" ? null : v)}
+          options={[
+            { id: "all", label: "All modes" },
+            { id: "competitive", label: "🏆 Competitive" },
+            { id: "chill", label: "😎 Chill" },
+          ]}
+        />
       </div>
-      <div className="row" style={{ marginBottom: 12, flexWrap: "wrap", gap: 6 }}>
-        <button className={`btn small ${modeFilter === null ? "primary" : ""}`} onClick={() => setModeFilter(null)}>
-          All modes
-        </button>
-        <button className={`btn small ${modeFilter === "competitive" ? "primary" : ""}`} onClick={() => setModeFilter("competitive")}>
-          🏆 Competitive
-        </button>
-        <button className={`btn small ${modeFilter === "chill" ? "primary" : ""}`} onClick={() => setModeFilter("chill")}>
-          😎 Chill
-        </button>
-        {filtersActive && (
-          <button
-            className="btn small"
-            onClick={() => {
-              setStatusFilter(null);
-              setModeFilter(null);
-            }}
-          >
-            ✕ Reset filter
-          </button>
-        )}
-      </div>
-      <div className="stack cols">
+      <div className="stack cols roster">
         {filteredApproved.map((p) => (
-          <div key={p.id} className="card">
-            <div className="row between">
-              <div className="row">
-                <div className="level-pill" title={LEVEL_LABEL[p.level]}>{LEVEL_ICON[p.level]}</div>
-                <div>
-                  <div style={{ fontWeight: 600 }}>{p.name}</div>
-                  <div className="caption-xs">
-                    {LEVEL_LABEL[p.level]} · {p.wins}W-{p.losses}L · {p.gamesPlayed} games
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--muted)" }}>
-                    {p.lastMatchEndedAt ? `Last played ${timeAgo(p.lastMatchEndedAt)}` : "Hasn't played yet"}
-                    {p.preferredPartnerId &&
-                      ` · wants ${players.find((x) => x.id === p.preferredPartnerId)?.name ?? "a partner"}`}
-                  </div>
-                </div>
-              </div>
-              <span className={`badge ${p.status}`}>{p.status}</span>
-            </div>
-            <div className="row" style={{ marginTop: 10 }}>
-              <select
-                value={p.level}
-                onChange={async (e) => {
-                  await api.updatePlayer(p.id, { level: e.target.value as Level });
-                  onChanged();
-                }}
-              >
-                {LEVELS.map((l) => (
-                  <option key={l} value={l}>
-                    {LEVEL_ICON[l]} {l} · {LEVEL_LABEL[l]}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={p.status}
-                onChange={async (e) => {
-                  await api.updatePlayer(p.id, { status: e.target.value as Player["status"] });
-                  onChanged();
-                }}
-              >
-                <option value="active">Active</option>
-                <option value="resting">Resting</option>
-                <option value="inactive">Inactive</option>
-              </select>
-              <button
-                className="btn small danger"
-                onClick={async () => {
-                  await api.removePlayer(p.id);
-                  onChanged();
-                }}
-              >
-                Remove
-              </button>
-            </div>
-            <div className="row" style={{ marginTop: 8 }}>
-              <select
-                value={p.playingMode}
-                onChange={async (e) => {
-                  await api.updatePlayer(p.id, { playingMode: e.target.value as PlayingMode });
-                  onChanged();
-                }}
-              >
-                <option value="competitive">🏆 Competitive — ranked</option>
-                <option value="chill">😎 Chilling — unranked</option>
-              </select>
-              {p.accountId != null && (
-                <button
-                  className="btn small"
-                  onClick={async () => {
-                    // Plain text (not a masked field) on purpose: the host picks
-                    // this password and then tells the player, so they need to
-                    // see what they typed -- same as the old browser prompt.
-                    const newPassword = await promptDialog(`New password for ${p.name} (at least 6 characters):`, {
-                      confirmLabel: "Reset",
-                      validate: (value) => (value.length < 6 ? "Password must be at least 6 characters." : null),
-                    });
-                    if (newPassword === null) return; // cancelled
-                    try {
-                      await api.resetPlayerPassword(p.id, newPassword);
-                      await alertDialog(`${p.name}'s password has been reset.`);
-                    } catch (err) {
-                      await alertDialog(err instanceof Error ? err.message : "Could not reset this password");
-                    }
-                  }}
-                >
-                  Reset password
-                </button>
-              )}
-            </div>
-          </div>
+          <RosterItem
+            key={p.id}
+            player={p}
+            players={players}
+            open={openId === p.id}
+            onToggle={() => setOpenId(openId === p.id ? null : p.id)}
+            onChanged={onChanged}
+          />
         ))}
         {approved.length === 0 && <div className="empty-state">No players yet.</div>}
         {approved.length > 0 && filteredApproved.length === 0 && (
@@ -664,6 +576,178 @@ function PlayersTab({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// One player in the host's roster. Closed, it's a single compact row -- level,
+// name, record, and a status pill -- so a whole club fits on a screen or two
+// (each player used to be a card with five controls always showing, and the
+// tab ran to thousands of pixels). The status pill is a one-tap switch for the
+// most common change mid-session: Active <-> Resting (an Inactive player goes
+// to Active). Tapping the row opens the rest: status (incl. Inactive), level,
+// playing mode, reset password and Remove -- which now asks first, since it
+// used to sit one tap away on every card.
+function RosterItem({
+  player: p,
+  players,
+  open,
+  onToggle,
+  onChanged,
+}: {
+  player: Player;
+  players: Player[];
+  open: boolean;
+  onToggle: () => void;
+  onChanged: () => void;
+}) {
+  // What was just tapped, shown straight away while it saves.
+  const [pending, setPending] = useState<Partial<Pick<Player, "status" | "level" | "playingMode">>>({});
+  const [busy, setBusy] = useState(false);
+  const status = pending.status ?? p.status;
+  const level = pending.level ?? p.level;
+  const mode = pending.playingMode ?? p.playingMode;
+  const quickNext: Player["status"] = status === "active" ? "resting" : "active";
+  const editId = `roster-edit-${p.id}`;
+  const partner = p.preferredPartnerId ? players.find((x) => x.id === p.preferredPartnerId)?.name : null;
+
+  async function save(updates: Partial<Pick<Player, "status" | "level" | "playingMode">>) {
+    setPending((cur) => ({ ...cur, ...updates }));
+    try {
+      await api.updatePlayer(p.id, updates);
+      onChanged();
+    } catch (err) {
+      await alertDialog(err instanceof Error ? err.message : "Could not save that change");
+    } finally {
+      setPending({});
+    }
+  }
+
+  async function remove() {
+    if (
+      !(await confirmDialog(`Remove ${p.name} from this session?`, {
+        confirmLabel: "Remove",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.removePlayer(p.id);
+      onChanged();
+    } catch (err) {
+      setBusy(false);
+      await alertDialog(err instanceof Error ? err.message : "Could not remove this player");
+    }
+  }
+
+  async function resetPassword() {
+    // Plain text (not a masked field) on purpose: the host picks this
+    // password and then tells the player, so they need to see what they
+    // typed -- same as the old browser prompt.
+    const newPassword = await promptDialog(`New password for ${p.name} (at least 6 characters):`, {
+      confirmLabel: "Reset",
+      validate: (value) => (value.length < 6 ? "Password must be at least 6 characters." : null),
+    });
+    if (newPassword === null) return; // cancelled
+    try {
+      await api.resetPlayerPassword(p.id, newPassword);
+      await alertDialog(`${p.name}'s password has been reset.`);
+    } catch (err) {
+      await alertDialog(err instanceof Error ? err.message : "Could not reset this password");
+    }
+  }
+
+  return (
+    <div className={open ? "roster-item open" : "roster-item"}>
+      <div className="roster-row">
+        <button
+          type="button"
+          className="roster-main"
+          aria-expanded={open}
+          aria-controls={open ? editId : undefined}
+          onClick={onToggle}
+        >
+          <span className="level-pill" title={LEVEL_LABEL[level]}>
+            {LEVEL_ICON[level]}
+          </span>
+          <span className="roster-text">
+            <span className="roster-name">
+              {p.name}
+              {mode === "chill" && (
+                <span title="Chilling (unranked)" aria-label="chilling, unranked">
+                  {" "}
+                  😎
+                </span>
+              )}
+            </span>
+            <span className="roster-sub">
+              {p.wins}W-{p.losses}L · {p.lastMatchEndedAt ? `played ${timeAgo(p.lastMatchEndedAt)}` : "hasn't played yet"}
+              {partner && ` · wants ${partner}`}
+            </span>
+          </span>
+          <Icon name="chevron-down" size={18} className="roster-chev" />
+        </button>
+        <button
+          type="button"
+          className={`badge ${status} roster-status`}
+          onClick={() => save({ status: quickNext })}
+          disabled={pending.status !== undefined}
+          aria-label={`${p.name} is ${status}. Tap to set ${quickNext}.`}
+          title={`Tap to set ${quickNext}`}
+        >
+          {status}
+        </button>
+      </div>
+
+      {open && (
+        <div className="roster-edit" id={editId}>
+          <label>Status</label>
+          <Segmented
+            label={`${p.name}'s status`}
+            value={status}
+            onChange={(v) => save({ status: v })}
+            options={[
+              { id: "active", label: "Active", tone: "good" },
+              { id: "resting", label: "Resting", tone: "warn" },
+              { id: "inactive", label: "Inactive", tone: "muted" },
+            ]}
+          />
+          <label style={{ marginTop: 12 }}>Level</label>
+          <select value={level} onChange={(e) => save({ level: e.target.value as Level })}>
+            {LEVELS.map((l) => (
+              <option key={l} value={l}>
+                {LEVEL_ICON[l]} {l} · {LEVEL_LABEL[l]}
+              </option>
+            ))}
+          </select>
+          <label style={{ marginTop: 12 }}>Playing mode</label>
+          <Segmented
+            label={`${p.name}'s playing mode`}
+            value={mode}
+            onChange={(v) => save({ playingMode: v })}
+            options={[
+              { id: "competitive", label: "🏆 Competitive" },
+              { id: "chill", label: "😎 Chill" },
+            ]}
+          />
+          <div className="caption-xs" style={{ marginTop: 6 }}>
+            {p.gamesPlayed} {p.gamesPlayed === 1 ? "game" : "games"} this session ·{" "}
+            {mode === "chill" ? "left out of the ranking" : "ranked"}
+          </div>
+          <div className="row" style={{ marginTop: 14, gap: 8 }}>
+            {p.accountId != null && (
+              <button type="button" className="btn small" onClick={resetPassword}>
+                Reset password
+              </button>
+            )}
+            <button type="button" className="btn small danger" onClick={remove} disabled={busy}>
+              {busy ? "Removing…" : "Remove from session"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -908,7 +992,7 @@ function AutoQueueCard({
           <div className="auto-title">Auto queue</div>
           <div className="subtitle">
             {on
-              ? "On — the next matches are planned for you, and the queue refills itself when a match ends."
+              ? "On — matches are planned for you and the queue refills itself."
               : "Off — you pick every match yourself."}
           </div>
         </div>
@@ -928,15 +1012,12 @@ function AutoQueueCard({
         <div className="auto-hint" role="note">
           {activePlayers < 4
             ? "Not enough players yet — Auto queue needs at least 4 active players to plan a match."
-            : `Small group — Auto queue plans ahead best with ${playersNeededForLookahead(courts)} active players for ${courts} ${courts === 1 ? "court" : "courts"} (you have ${activePlayers}). Until then it only plans for players who are free right now, and someone may get three games in a row.`}
+            : `Small group (${activePlayers} active; best with ${playersNeededForLookahead(courts)}+ for ${courts} ${courts === 1 ? "court" : "courts"}): it only plans for players free right now, so someone may play three in a row.`}
         </div>
       )}
       {on && (
         <div className="auto-more">
-          <div className="caption">
-            Rebuild plans the waiting Auto matches again; matches you added yourself stay. A match you build below goes
-            ahead of the planned ones and replaces any that use the same players.
-          </div>
+          <div className="caption">Re-plan the waiting Auto matches. Matches you added yourself stay.</div>
           <button className="btn small" onClick={rebuild} disabled={rebuilding || moving !== null || !active}>
             {rebuilding ? "Rebuilding…" : "Rebuild"}
           </button>
@@ -991,97 +1072,30 @@ function QueueTab({
   const suggestedIds = new Set(suggested.flatMap((m) => [...m.team1, ...m.team2]));
   const sittingOut = pool.filter((p) => restingLong.has(p.id) && !suggestedIds.has(p.id));
 
+  const regenerate = async () => {
+    setRegenerating(true);
+    try {
+      await api.regenerateSuggestions(sessionId);
+      await onChanged();
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  // Order: the switch, then the queue itself (what the host checks most, and
+  // what players see), then who's waiting, then the tools for adding a match,
+  // folded until needed. With Auto queue off the host picks every match, so
+  // the suggestions start open; with it on they start folded.
   return (
     <div>
       <AutoQueueCard session={session} players={players} onChanged={onChanged} />
 
-      <div className="row between" style={{ marginBottom: 8 }}>
-        <div className="caption">
-          {suggested.length} suggested · {queued.length}/8 queued
-        </div>
-        <button
-          className="btn small"
-          disabled={regenerating}
-          onClick={async () => {
-            setRegenerating(true);
-            await api.regenerateSuggestions(sessionId);
-            await onChanged();
-            setRegenerating(false);
-          }}
-        >
-          {regenerating ? "Regenerating…" : "Regenerate"}
-        </button>
-      </div>
-
-      {anyStale && (
-        <div className="error-text" style={{ marginBottom: 12 }}>
-          Some suggested matches include players who are no longer available — Regenerate to refresh.
-        </div>
-      )}
-
-      {sittingOut.length > 0 && (
-        <div style={{ color: "var(--resting)", fontSize: 14, fontWeight: 600, marginBottom: 12 }}>
-          ⏳ Overdue for a match but not in any suggestion right now: {sittingOut.map((p) => p.name).join(", ")} —
-          consider building them a custom match below.
-        </div>
-      )}
-
-      <div className="section-head" style={{ marginTop: 20 }}>
-        <h3 className="section-title">Waiting players</h3>
-        <span className="caption">{pool.length}</span>
-      </div>
-      <WaitingChips players={pool} justPlayed={justPlayed} restingLong={restingLong} />
-
-      <div className="section-head" style={{ marginTop: 28 }}>
-        <h3 className="section-title">Suggested matches</h3>
-        <span className="caption">{suggested.length}</span>
-      </div>
-      <div className="stack cols">
-        {suggested.map((m) => (
-          <SuggestionCard
-            key={m.id}
-            match={m}
-            pool={pickable}
-            justPlayed={justPlayed}
-            restingLong={restingLong}
-            queueFull={queueFull}
-            playerById={playerById}
-            topRankedIds={topRankedIds}
-            sessionId={sessionId}
-            onChanged={onChanged}
-          />
-        ))}
-        {suggested.length === 0 && (
-          <div className="empty-state">
-            No suggested matches yet — press Regenerate to build some from the active roster.
-          </div>
-        )}
-      </div>
-
-      <div className="section-head" style={{ marginTop: 28 }}>
-        <h3 className="section-title">Build a custom match</h3>
-      </div>
-      <CustomMatchBuilder
-        players={players}
-        ongoing={ongoing}
-        queued={queued}
-        auto={autoOn}
-        justPlayed={justPlayed}
-        restingLong={restingLong}
-        queueFull={queueFull}
-        sessionId={sessionId}
-        onChanged={onChanged}
-      />
-
-      {/* The queue itself comes last: picking matches (above) is what the host
-          does most, so it shouldn't need a scroll past up to 8 queue rows. The
-          first few queued matches are also previewed on the Live tab. */}
-      <div className="section-head" style={{ marginTop: 28 }}>
+      <div className="section-head" style={{ marginTop: 4 }}>
         <h3 className="section-title">Queue</h3>
         <span className="caption">{queued.length}/8</span>
       </div>
       <p className="subtitle" style={{ marginBottom: 12 }}>
-        First in line takes the next court that opens up. Participants see this list.
+        First in line takes the next court that opens up. Players see this list.
       </p>
       <ActualQueueSection
         queued={queued}
@@ -1090,6 +1104,73 @@ function QueueTab({
         sessionId={sessionId}
         onChanged={onChanged}
       />
+
+      <div className="section-head" style={{ marginTop: 28 }}>
+        <h3 className="section-title">Waiting players</h3>
+        <span className="caption">{pool.length}</span>
+      </div>
+      <WaitingChips players={pool} justPlayed={justPlayed} restingLong={restingLong} />
+
+      <h3 className="section-title" style={{ marginTop: 28, marginBottom: 4, fontWeight: 700 }}>
+        Add a match
+      </h3>
+
+      {anyStale && (
+        <div className="error-text" style={{ margin: "8px 0" }}>
+          Some suggested matches include players who are no longer available — Regenerate to refresh.
+        </div>
+      )}
+
+      {sittingOut.length > 0 && (
+        <div style={{ color: "var(--resting)", fontSize: 14, fontWeight: 600, margin: "8px 0" }}>
+          ⏳ Overdue for a match but not in any suggestion right now: {sittingOut.map((p) => p.name).join(", ")} —
+          consider building them a custom match.
+        </div>
+      )}
+
+      <Fold title="Suggested matches" meta={suggested.length} defaultOpen={!autoOn}>
+        <div className="row between" style={{ marginBottom: 12 }}>
+          <div className="caption">Ideas from the active players. Pick one to queue it.</div>
+          <button className="btn small" disabled={regenerating} onClick={regenerate}>
+            {regenerating ? "Regenerating…" : "Regenerate"}
+          </button>
+        </div>
+        <div className="stack cols">
+          {suggested.map((m) => (
+            <SuggestionCard
+              key={m.id}
+              match={m}
+              pool={pickable}
+              justPlayed={justPlayed}
+              restingLong={restingLong}
+              queueFull={queueFull}
+              playerById={playerById}
+              topRankedIds={topRankedIds}
+              sessionId={sessionId}
+              onChanged={onChanged}
+            />
+          ))}
+          {suggested.length === 0 && (
+            <div className="empty-state">
+              No suggested matches yet — press Regenerate to build some from the active roster.
+            </div>
+          )}
+        </div>
+      </Fold>
+
+      <Fold title="Build a custom match">
+        <CustomMatchBuilder
+          players={players}
+          ongoing={ongoing}
+          queued={queued}
+          auto={autoOn}
+          justPlayed={justPlayed}
+          restingLong={restingLong}
+          queueFull={queueFull}
+          sessionId={sessionId}
+          onChanged={onChanged}
+        />
+      </Fold>
     </div>
   );
 }

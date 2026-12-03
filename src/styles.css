@@ -865,6 +865,170 @@ button.back-link {
 .badge.pending { background: var(--resting-bg); color: var(--resting); }
 .badge.ended { background: var(--inactive-bg); color: var(--inactive); }
 
+/* Fold (src/ui/Fold.tsx): a section that opens when its heading is tapped. */
+.fold.section {
+  border-bottom: 1px solid var(--border);
+}
+
+.fold.card {
+  padding: 0;
+}
+
+.fold-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 2px;
+  background: none;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold.card .fold-head {
+  padding: 12px 16px;
+  min-height: 56px;
+}
+
+.fold-head:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.fold-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.fold.danger .fold-title { color: var(--bad); }
+
+.fold-meta {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.fold-chev {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.2s ease;
+}
+
+.fold.open .fold-chev { transform: rotate(180deg); }
+
+.fold.section .fold-body { padding: 4px 0 18px; }
+
+.fold.card .fold-body {
+  padding: 0 16px 16px;
+}
+
+/* Host roster (HostSession.tsx's RosterItem): one compact row per player,
+   tap to open the editor underneath. */
+.roster.stack { gap: 8px; }
+
+.roster-item {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.roster-item.open {
+  border-color: rgba(46, 229, 127, 0.35);
+}
+
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+}
+
+.roster-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px 10px 12px;
+  min-height: 60px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 14px;
+}
+
+.roster-main:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+
+.roster-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.roster-name {
+  font-weight: 700;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-sub {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-chev {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.2s ease;
+}
+
+.roster-item.open .roster-chev {
+  transform: rotate(180deg);
+}
+
+/* The status pill doubles as a one-tap Active <-> Resting switch, so it gets
+   a real touch target. */
+.roster-status {
+  flex: none;
+  min-width: 84px;
+  min-height: 40px;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.roster-status:disabled { opacity: 0.7; cursor: default; }
+
+.roster-status:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+.roster-edit {
+  border-top: 1px solid var(--border);
+  padding: 12px;
+}
+
 .level-pill {
   width: 36px;
   height: 36px;
