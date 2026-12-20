@@ -15,6 +15,7 @@ import {
 } from "./lib/accountStats";
 import { hashPassword, verifyPassword } from "./lib/passwords";
 import { pickBestie, pickRival, slimRecord } from "./lib/bestieRival";
+import { normalizeMatchStyle } from "./lib/matchmaking";
 import { regenerateQueue } from "./lib/regenerate";
 import {
   autoQueueIsOn,
@@ -627,9 +628,11 @@ app.post("/api/sessions", async (c) => {
   const courtLabels = resizeCourts([], courtCount);
   // "private": true makes a link-only session (see sessions.joinCode).
   const joinCode = body.private === true ? newJoinCode() : null;
+  // How matches are picked (Same level / Balanced / Smart -- matchmaking.ts).
+  const matchStyle = normalizeMatchStyle(body.matchStyle);
   const [created] = await db
     .insert(sessions)
-    .values({ name, courtCount, courtLabels, status: "active", joinCode })
+    .values({ name, courtCount, courtLabels, status: "active", joinCode, matchStyle })
     .returning();
   return c.json(presentSession(created, { withJoinCode: true }), 201);
 });
@@ -666,6 +669,16 @@ app.patch("/api/sessions/:id", async (c) => {
   // below); turning it OFF changes nothing else -- matches it already planned simply
   // stay in the queue like any other.
   if (typeof body.autoQueue === "boolean") updates.autoQueue = body.autoQueue;
+  // The session's match style (Queue tab). Only a real change counts -- see the
+  // re-plan below.
+  let styleChanged = false;
+  if (typeof body.matchStyle === "string") {
+    const next = normalizeMatchStyle(body.matchStyle);
+    const [current] = await db.select({ matchStyle: sessions.matchStyle }).from(sessions).where(eq(sessions.id, id));
+    if (!current) return c.text("Not found", 404);
+    updates.matchStyle = next;
+    styleChanged = current.matchStyle !== next;
+  }
   // Resizing court count preserves every existing court's stable id/label by
   // position (resizeCourts) -- it never rebuilds the array from scratch, so an
   // ongoing match's courtId stays valid across a resize, not just a rename.
@@ -688,6 +701,14 @@ app.patch("/api/sessions/:id", async (c) => {
   // purpose -- the change above is already saved and must not turn into an error.
   if (updates.autoQueue === true || updates.courtCount !== undefined || updates.status === "active") {
     await syncAutoQueueQuietly(db, id);
+  } else if (styleChanged) {
+    // A new match style re-plans the waiting Auto matches the new way (like the
+    // Rebuild button); matches the host made by hand stay as they are.
+    try {
+      await syncAutoQueue(db, id, { rebuild: true });
+    } catch (err) {
+      console.error("Auto queue error after a match style change (the change itself was saved):", err);
+    }
   }
   return c.json(presentSession(updated, { withJoinCode: true }));
 });

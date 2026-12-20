@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../../db";
 import { matches, players, sessions } from "../../db/schema";
-import { generateSuggestedMatches, type PairHistory, type PlayerForMatchmaking } from "./matchmaking";
+import { generateSuggestedMatches, normalizeMatchStyle, type PairHistory, type PlayerForMatchmaking } from "./matchmaking";
 import { playerIdsUnavailable } from "./stats";
 
 const SUGGESTIONS_PER_REGENERATE = 8;
@@ -110,7 +110,14 @@ export async function regenerateQueue(db: Db, sessionId: number) {
     .map(toMatchmakingPlayer);
 
   const history = buildPairHistory(allMatches);
-  const suggestions = generateSuggestedMatches(eligible, history, SUGGESTIONS_PER_REGENERATE, session.courtCount, Date.now());
+  const suggestions = generateSuggestedMatches(
+    eligible,
+    history,
+    SUGGESTIONS_PER_REGENERATE,
+    session.courtCount,
+    Date.now(),
+    normalizeMatchStyle(session.matchStyle),
+  );
 
   await db.delete(matches).where(and(eq(matches.sessionId, sessionId), eq(matches.status, "suggested")));
 

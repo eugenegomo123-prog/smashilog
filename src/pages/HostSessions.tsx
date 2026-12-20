@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, type Session } from "../api";
+import { api, MATCH_STYLE_INFO, type MatchStyle, type Session } from "../api";
 import { Icon } from "../ui/Icon";
 import { SessionRow } from "../ui/SessionRow";
 import { ListSkeleton } from "../ui/Skeleton";
@@ -13,6 +13,7 @@ export default function HostSessions() {
   const [name, setName] = useState("");
   const [courtCount, setCourtCount] = useState(4);
   const [isPrivate, setIsPrivate] = useState(false);
+  const [matchStyle, setMatchStyle] = useState<MatchStyle>("level");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
 
@@ -33,7 +34,7 @@ export default function HostSessions() {
     setError("");
     setCreating(true);
     try {
-      const session = await api.createSession(name.trim(), courtCount, isPrivate);
+      const session = await api.createSession(name.trim(), courtCount, isPrivate, matchStyle);
       navigate(`/host/sessions/${session.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create session");
@@ -108,6 +109,18 @@ export default function HostSessions() {
               {isPrivate
                 ? "Not listed anywhere — only people you send the link to can see or join it. Everyone joins as a guest (no accounts, no rank changes)."
                 : "Listed under Join a Session for everyone."}
+            </div>
+          </div>
+          <div>
+            <label>Match style</label>
+            <Segmented
+              label="Match style"
+              value={matchStyle}
+              onChange={setMatchStyle}
+              options={(Object.keys(MATCH_STYLE_INFO) as MatchStyle[]).map((id) => ({ id, label: MATCH_STYLE_INFO[id].short }))}
+            />
+            <div className="caption" style={{ marginTop: 6 }}>
+              {MATCH_STYLE_INFO[matchStyle].hint} You can change it later on the Queue tab.
             </div>
           </div>
           {error && <div className="error-text">{error}</div>}

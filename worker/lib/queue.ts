@@ -11,6 +11,7 @@ import {
   type AutoPlayerInput,
 } from "./autoqueue";
 import { isCourtOccupied, normalizeCourts, type Court } from "./courts";
+import { normalizeMatchStyle } from "./matchmaking";
 
 // The queue: how queued matches reach the courts, and -- when the host has the
 // Auto queue switched on -- how the app plans and refills the queue by itself.
@@ -246,6 +247,7 @@ async function runAutoQueue(db: Db, session: SessionRow, opts: { rebuild?: boole
     courtCount: courts.length || session.courtCount,
     now: Date.now(),
     maxQueueLength: MAX_QUEUE_LENGTH,
+    style: normalizeMatchStyle(session.matchStyle),
   });
   for (const id of plan.drop) dropIds.add(id);
 

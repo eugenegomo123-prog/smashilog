@@ -3,6 +3,9 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   api,
   joinLink,
+  MATCH_STYLE_INFO,
+  styleOf,
+  type MatchStyle,
   LEVELS,
   LEVEL_ICON,
   LEVEL_LABEL,
@@ -35,7 +38,12 @@ import { formatDateLong, formatDateTime } from "../dates";
 // generator (worker/lib/regenerate.ts) -- imported directly rather than
 // duplicated so the grade shown here always matches the logic that actually
 // picked the match. See that file's header comment for why this is safe.
-import { matchQuality, completeBalancedMatch, type MatchQuality } from "../../worker/lib/matchmaking";
+import {
+  matchQuality,
+  completeBalancedMatch,
+  isAcceptableGrade,
+  type MatchQuality,
+} from "../../worker/lib/matchmaking";
 // Pure rules shared with the Worker's Auto queue (no database in it), so the screen says exactly what
 // the server will do: how many players full planning needs, and which planned matches a new one replaces.
 import { lookaheadModeFor, planManualInsert, playersNeededForLookahead } from "../../worker/lib/autoqueue";
@@ -203,16 +211,34 @@ function isStale(match: Match, pool: Player[]): boolean {
 // line that could contradict what was actually calculated. Pairs with
 // `qualityForMatch`'s grade/cost, which comes from the exact same shared
 // scoring module (see that comment above `qualityForMatch`).
-function suggestionReason(match: Match, pool: Player[], quality: MatchQuality | null): string {
+//
+// In the Balanced style (and in Smart when it fell back to a mixed match) the
+// grade is about how even the TEAMS are, so the wording says that instead.
+function suggestionReason(match: Match, pool: Player[], quality: MatchQuality | null, style: MatchStyle): string {
   const ids = [...match.team1, ...match.team2];
   const involved = pool.filter((p) => ids.includes(p.id));
   if (involved.length === 0 || !quality) return "Balanced pick from the active pool.";
 
   const levels = involved.map((p) => p.level);
   const allSameLevel = levels.every((l) => l === levels[0]);
+  const levelOf = (id: number) => involved.find((p) => p.id === id)?.level ?? "C";
+  const levelGrade = matchQuality(
+    [levelOf(match.team1[0]), levelOf(match.team1[1])],
+    [levelOf(match.team2[0]), levelOf(match.team2[1])],
+  ).grade;
+  const teamsWording = style === "balanced" || (style === "smart" && !isAcceptableGrade(levelGrade));
 
   let skillClause: string;
-  if (quality.grade === "excellent") {
+  if (teamsWording) {
+    skillClause =
+      quality.grade === "excellent"
+        ? "Levels mix, but both teams are equally strong"
+        : quality.grade === "good"
+          ? "Levels mix, and the teams are within one level of each other"
+          : quality.grade === "fair"
+            ? "The teams are slightly uneven — the most even split the pool allows right now"
+            : "The teams are uneven — the most even split the pool allows right now";
+  } else if (quality.grade === "excellent") {
     skillClause = allSameLevel
       ? `All four players are Level ${levels[0]}, with closely balanced teams`
       : "Closely matched levels, with balanced teams";
@@ -245,7 +271,8 @@ function suggestionReason(match: Match, pool: Player[], quality: MatchQuality | 
   }
 
   if (!rotationClause) return `${skillClause}.`;
-  return `${skillClause}. ${rotationClause[0].toUpperCase()}${rotationClause.slice(1)}, while keeping the matchup as skill-compatible as possible.`;
+  const keeping = teamsWording ? "keeping the teams as even as possible" : "keeping the matchup as skill-compatible as possible";
+  return `${skillClause}. ${rotationClause[0].toUpperCase()}${rotationClause.slice(1)}, while ${keeping}.`;
 }
 
 // Quality grade for a 2v2 match, straight from the shared scoring module --
@@ -253,13 +280,21 @@ function suggestionReason(match: Match, pool: Player[], quality: MatchQuality | 
 // a match that was queued a while ago. Returns null for the (should-never-happen)
 // case of a malformed match that isn't a clean 2-vs-2. A match shown with Open
 // slots is graded on the real planned players behind them (originalOf).
-function qualityForMatch(shown: Match, playerById: (id: number) => Player | undefined): MatchQuality | null {
+//
+// `style` is the session's match style: in Balanced the grade is about how even
+// the teams are (see matchQuality in worker/lib/matchmaking.ts).
+function qualityForMatch(
+  shown: Match,
+  playerById: (id: number) => Player | undefined,
+  style: MatchStyle,
+): MatchQuality | null {
   const match = originalOf(shown);
   if (match.team1.length !== 2 || match.team2.length !== 2) return null;
   const levelOf = (id: number) => playerById(id)?.level ?? "C";
   return matchQuality(
     [levelOf(match.team1[0]), levelOf(match.team1[1])],
     [levelOf(match.team2[0]), levelOf(match.team2[1])],
+    style,
   );
 }
 
@@ -1032,6 +1067,44 @@ function AutoQueueCard({
   );
 }
 
+// The session's match style -- how the Auto queue, Regenerate and "Balance
+// match" pick matches, and how match grades are judged (see
+// worker/lib/matchmaking.ts). Changing it re-plans the waiting Auto matches the
+// new way; matches the host made by hand stay as they are.
+function MatchStyleCard({ session, onChanged }: { session: Session; onChanged: () => void }) {
+  const [moving, setMoving] = useState<MatchStyle | null>(null);
+  const style = moving ?? styleOf(session);
+
+  async function choose(next: MatchStyle) {
+    setMoving(next);
+    try {
+      await api.updateSession(session.id, { matchStyle: next });
+      await onChanged();
+    } catch (err) {
+      await alertDialog(err instanceof Error ? err.message : "Could not change the match style");
+    } finally {
+      setMoving(null);
+    }
+  }
+
+  return (
+    <div className="card">
+      <label>Match style</label>
+      <Segmented
+        label="Match style"
+        value={style}
+        onChange={choose}
+        disabled={moving !== null}
+        options={(Object.keys(MATCH_STYLE_INFO) as MatchStyle[]).map((id) => ({ id, label: MATCH_STYLE_INFO[id].short }))}
+      />
+      <div className="caption" style={{ marginTop: 6 }}>
+        {MATCH_STYLE_INFO[style].hint}
+        {session.autoQueue ? " Changing it re-plans the waiting Auto matches; yours stay." : ""}
+      </div>
+    </div>
+  );
+}
+
 function QueueTab({
   session,
   suggested,
@@ -1077,6 +1150,8 @@ function QueueTab({
   const suggestedIds = new Set(suggested.flatMap((m) => [...m.team1, ...m.team2]));
   const sittingOut = pool.filter((p) => restingLong.has(p.id) && !suggestedIds.has(p.id));
 
+  const style = styleOf(session);
+
   const regenerate = async () => {
     setRegenerating(true);
     try {
@@ -1094,6 +1169,7 @@ function QueueTab({
   return (
     <div>
       <AutoQueueCard session={session} players={players} onChanged={onChanged} />
+      <MatchStyleCard session={session} onChanged={onChanged} />
 
       <div className="section-head" style={{ marginTop: 4 }}>
         <h3 className="section-title">Queue</h3>
@@ -1110,7 +1186,8 @@ function QueueTab({
         playerById={playerById}
         topRankedIds={topRankedIds}
         sessionId={sessionId}
-        onChanged={onChanged}
+        style={style}
+          onChanged={onChanged}
       />
 
       <div className="section-head" style={{ marginTop: 28 }}>
@@ -1155,7 +1232,8 @@ function QueueTab({
               playerById={playerById}
               topRankedIds={topRankedIds}
               sessionId={sessionId}
-              onChanged={onChanged}
+              style={style}
+          onChanged={onChanged}
             />
           ))}
           {suggested.length === 0 && (
@@ -1176,6 +1254,7 @@ function QueueTab({
           restingLong={restingLong}
           queueFull={queueFull}
           sessionId={sessionId}
+          style={style}
           onChanged={onChanged}
         />
       </Fold>
@@ -1192,6 +1271,7 @@ function SuggestionCard({
   playerById,
   topRankedIds,
   sessionId,
+  style,
   onChanged,
 }: {
   match: Match;
@@ -1202,13 +1282,14 @@ function SuggestionCard({
   playerById: (id: number) => Player | undefined;
   topRankedIds: Set<number>;
   sessionId: number;
+  style: MatchStyle;
   onChanged: () => void;
 }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const stale = isStale(match, pool);
-  const quality = qualityForMatch(match, playerById);
-  const reason = stale ? null : suggestionReason(match, pool, quality);
+  const quality = qualityForMatch(match, playerById, style);
+  const reason = stale ? null : suggestionReason(match, pool, quality, style);
   const flags = matchFlags(match.team1, match.team2, playerById, topRankedIds);
 
   async function addToQueue() {
@@ -1256,6 +1337,7 @@ function CustomMatchBuilder({
   restingLong,
   queueFull,
   sessionId,
+  style,
   onChanged,
 }: {
   players: Player[];
@@ -1268,6 +1350,8 @@ function CustomMatchBuilder({
   restingLong: Set<number>;
   queueFull: boolean;
   sessionId: number;
+  // The session's match style: what "Balance match" aims for.
+  style: MatchStyle;
   onChanged: () => void;
 }) {
   const handMade = auto ? queued.filter((m) => !m.auto) : queued;
@@ -1331,7 +1415,7 @@ function CustomMatchBuilder({
     const filledTeam2 = [team2a, team2b].filter((v): v is number => v !== "").map((id) => byId.get(id)!);
     const candidates = eligible.filter((p) => !chosen.includes(p.id));
 
-    const result = completeBalancedMatch(filledTeam1, filledTeam2, candidates);
+    const result = completeBalancedMatch(filledTeam1, filledTeam2, candidates, style);
     if (!result) {
       setError(
         filledTeam1.length === 2 && filledTeam2.length === 2
@@ -1429,12 +1513,14 @@ function ActualQueueSection({
   playerById,
   topRankedIds,
   sessionId,
+  style,
   onChanged,
 }: {
   queued: Match[];
   playerById: (id: number) => Player | undefined;
   topRankedIds: Set<number>;
   sessionId: number;
+  style: MatchStyle;
   onChanged: () => void;
 }) {
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -1509,7 +1595,7 @@ function ActualQueueSection({
               </div>
             }
           >
-            <QualityBadge quality={qualityForMatch(m, playerById)} />
+            <QualityBadge quality={qualityForMatch(m, playerById, style)} />
             <MatchBadges flags={flags} />
             <QueueTeams team1={m.team1} team2={m.team2} playerById={playerById} detail />
           </QueueMatchCard>

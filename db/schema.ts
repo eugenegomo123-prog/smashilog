@@ -86,6 +86,12 @@ export const sessions = pgTable("sessions", {
   // session is created and never changed afterwards. Nullable with no default,
   // so existing sessions simply stay ordinary.
   joinCode: text("join_code"),
+  // The session's match style -- how the Auto queue, Regenerate and "Balance
+  // match" pick and grade matches: "level" (Same level, the default and the
+  // original behaviour), "balanced" (even teams, levels may mix) or "smart".
+  // See worker/lib/matchmaking.ts. Plain text like matches.status; anything
+  // unknown is read as "level" (normalizeMatchStyle).
+  matchStyle: text("match_style").notNull().default("level"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   endedAt: timestamp("ended_at"),
 });

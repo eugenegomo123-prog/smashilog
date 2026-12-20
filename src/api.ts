@@ -31,6 +31,10 @@ export interface Session {
   // The secret part of that link. Only the host receives it (null for everyone
   // else) -- see presentSession in worker/index.ts.
   joinCode: string | null;
+  // How matches are picked: "level" (Same level), "balanced" or "smart" -- see
+  // worker/lib/matchmaking.ts and MATCH_STYLE_INFO below. Optional only for
+  // a server from before match styles existed; read it with styleOf().
+  matchStyle?: MatchStyle;
 }
 
 // Private sessions: the link's code is remembered in this browser per session,
@@ -516,13 +520,16 @@ export const api = {
     }),
 
   listSessions: () => request<Session[]>("/sessions"),
-  createSession: (name: string, courtCount: number, isPrivate = false) =>
+  createSession: (name: string, courtCount: number, isPrivate = false, matchStyle: MatchStyle = "level") =>
     request<Session>("/sessions", {
       method: "POST",
-      body: JSON.stringify({ name, courtCount, private: isPrivate }),
+      body: JSON.stringify({ name, courtCount, private: isPrivate, matchStyle }),
     }),
   getSession: (id: number) => request<Session>(`/sessions/${id}`),
-  updateSession: (id: number, updates: Partial<Pick<Session, "status" | "name" | "courtCount" | "autoQueue">>) =>
+  updateSession: (
+    id: number,
+    updates: Partial<Pick<Session, "status" | "name" | "courtCount" | "autoQueue" | "matchStyle">>,
+  ) =>
     request<Session>(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify(updates) }),
   // Renames one court by its stable id -- the id, and therefore any ongoing
   // match's link to this court, never changes. See worker/lib/courts.ts.
@@ -619,6 +626,33 @@ export const LEVEL_LABEL: Record<Level, string> = {
   A: "Roast",
 };
 
+
+// Match styles (sessions.matchStyle) -- the engine is worker/lib/matchmaking.ts.
+// `short` is the switch label, `tonight` the line players see on their Queue
+// tab, `hint` the one-line explanation under the host's switch.
+export type { MatchStyle };
+export const MATCH_STYLE_INFO: Record<MatchStyle, { short: string; tonight: string; hint: string }> = {
+  level: {
+    short: "Same level",
+    tonight: "Same level",
+    hint: "Players of the same or nearest level play together (A+A vs A+B).",
+  },
+  balanced: {
+    short: "Balanced",
+    tonight: "Balanced teams",
+    hint: "Levels mix, but both teams are equally strong (A+D vs A+D).",
+  },
+  smart: {
+    short: "Smart",
+    tonight: "Smart",
+    hint: "Same level when it makes a good match; balanced teams when it can't.",
+  },
+};
+
+export function styleOf(session: Pick<Session, "matchStyle">): MatchStyle {
+  return session.matchStyle === "balanced" || session.matchStyle === "smart" ? session.matchStyle : "level";
+}
+
 // Rank badge artwork for each rating tier (worker/lib/rating.ts's mmrToTier)
 // -- purely presentational, not used in any rating math, same spirit as
 // LEVEL_ICON above. The art is drawn to glow against a dark background (see
@@ -632,6 +666,7 @@ export const LEVEL_LABEL: Record<Level, string> = {
 // originals made every Rank/profile page download ~2 MB for one picture.
 // The PNGs are kept in this folder as the source art; to change a badge,
 // re-export it to a 512px-wide WebP with the same name.
+import type { MatchStyle } from "../worker/lib/matchmaking";
 import fledglingBadge from "./assets/ranks/fledgling.webp";
 import rallyBadge from "./assets/ranks/rally.webp";
 import smashBadge from "./assets/ranks/smash.webp";

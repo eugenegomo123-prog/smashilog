@@ -7,7 +7,9 @@ import {
   LEVEL_ICON,
   LEVEL_LABEL,
   liveCourtLabel,
+  MATCH_STYLE_INFO,
   playerPictureUrl,
+  styleOf,
   type Match,
   type Player,
   type Session,
@@ -483,6 +485,7 @@ export default function ParticipantSession() {
           playerById={playerById}
           myId={myId}
           topRankedIds={topRankedIds}
+          styleLine={MATCH_STYLE_INFO[styleOf(session)].tonight}
         />
       )}
       {tab === "ranking" && (
@@ -1010,6 +1013,7 @@ function QueueTab({
   playerById,
   myId,
   topRankedIds,
+  styleLine,
 }: {
   queued: Match[];
   ongoing: Match[];
@@ -1017,6 +1021,8 @@ function QueueTab({
   playerById: (id: number) => Player | undefined;
   myId: number | null;
   topRankedIds: Set<number>;
+  // The session's match style, in words ("Balanced teams") -- see MATCH_STYLE_INFO.
+  styleLine: string;
 }) {
   // Players who are ready but not in any match yet -- the same "Waiting" rule
   // as the number on the Home tab.
@@ -1027,7 +1033,7 @@ function QueueTab({
       <div className="section-head">
         <span className="section-title">Queue</span>
         <span className="caption">
-          {queued.length} {queued.length === 1 ? "match" : "matches"}
+          {styleLine} · {queued.length} {queued.length === 1 ? "match" : "matches"}
         </span>
       </div>
       <div className="stack cols">

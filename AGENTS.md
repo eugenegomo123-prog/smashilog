@@ -179,9 +179,43 @@ would start. Planned matches carry `matches.auto = true` and an "Auto" tag in th
   Home card and `checkStatusChange` alerts — host and players alike) and keep the real queue for logic
   (`eligiblePoolFor`, the custom builder, `planManualInsert`). `originalOf` gets the real match back (used for
   the quality grade and "Waiting for Court 2 to finish"). Hand-made matches are always shown as chosen.
+- **Match style** (`sessions.matchStyle`) is passed to the planner as `style`; see "Match styles" below.
 - `players.gamesBaseline` (a head start for late arrivals) is read by the planner but **nothing ever sets it** — it
   is always 0. Simulated sessions showed that counting latecomers from zero already keeps them level with
   everyone, while a group-average baseline under-served them. Don't wire it up without re-running that check.
+
+## Match styles
+
+A session setting, `sessions.matchStyle` (`"level"` default / `"balanced"` / `"smart"`), shown to people as
+**Same level · Balanced · Smart** (`MATCH_STYLE_INFO` in `src/api.ts`, which also has the one-line hints). The host
+picks it on the create form and can change it any time with the switch under Auto queue on the Queue tab
+(`MatchStyleCard` in `HostSession.tsx`, `PATCH /sessions/:id { matchStyle }`). Changing it re-plans the waiting
+Auto matches the new way (`syncAutoQueue(..., { rebuild: true })`, same as the Rebuild button; hand-made matches
+stay). Players see the style on their Queue tab ("Balanced teams · 4 matches"). It is separate from each player's
+own Competitive / Chill switch (`players.playingMode`), which is left as it was.
+
+It changes four things, all through the same pure module: the Auto queue planner (`planAutoQueue`'s `style`),
+Regenerate (`generateSuggestedMatches`' 6th argument), the "Balance match" button (`completeBalancedMatch`'s 4th),
+and the quality grade everyone sees (`matchQuality`'s 3rd). Every one of them defaults to `"level"`, and `"level"`
+is exactly the old behaviour (checked: 300 simulated sessions gave identical matches before and after).
+
+- **Same level** (`compareLevel`): the original tier order — skill spread first (A+A vs A+B beats A+D vs A+D).
+- **Balanced** (`compareBalanced`): levels may mix, the **teams** must be even. Tiers: team gap (≤1 level point
+  counts as even), then "same four players more than twice", then games played, games in a row, exact team gap,
+  repeat partner, repeated four, repeat opponent, wait, mirror, spread. The grade is about the teams only:
+  gap 0 Excellent, 1 Good, 2 Fair, 3 Uneven, 4+ Poor — so A+D vs A+D is Excellent here but Uneven in Same level.
+  The "same four more than twice" tier is there because, without it, the four players coming off one court share
+  the same game count and kept being re-picked together (about 1.4 repeated partners per match in simulation).
+  Banning repeats outright left courts idle for 40–70 minutes; allowing the same four at most twice kept repeats
+  near Same level's and idle time the same.
+- **Smart**: each match is put in a class — 0 = a Same-level match that grades Fair or better, 1 = a Balanced
+  match that grades Good or better, 2 = neither — lower class wins, then the Same-level order (or the Balanced
+  order when both are class 1). So it plays same level when the pool allows and falls back to even teams.
+- The general rules hold in every style: equal games, at most 2 in a row (`MAX_IN_A_ROW`), different partners.
+- Re-check with `npx tsx scripts/simulate-match-styles.ts` (simulates whole sessions at several group sizes and
+  prints, per style, the team gap, level spread, games gap, 3-in-a-row, repeat partners and idle court time).
+  Last run (120 sessions per size): Balanced had even teams (gap ≤1) in 88–100% of matches and a smaller games
+  gap than Same level (1.1–1.9 vs 2.2–3.7); Smart graded Fair or better 98–100% of the time.
 
 ## Server modules (`worker/lib/`)
 
@@ -189,6 +223,7 @@ would start. Planned matches carry `matches.auto = true` and an "Auto" tag in th
   tier by tier (`compareMetrics`): skill spread, total skill distance, team strength gap, partner gap within a team,
   games played, wait time, consecutive games, repeat partner, repeat opponent, repeated 4-player group, then a
   deterministic tiebreak. Strictly tiered on purpose — a later tier can never outweigh a skill mismatch.
+  That is the Same-level order; Balanced and Smart use their own orders (see "Match styles").
   `generateSuggestedMatches` builds up to 8 suggestions (a jointly optimised round, then a fairness pass that
   rescues a lone skill outlier); `matchQuality` gives the Excellent/Good/Fair/Uneven/Poor grade the host sees;
   `completeBalancedMatch` powers the "Balance match" button. Best-effort: with a tiny pool, repeats are
@@ -248,6 +283,8 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   icons are only used as level markers (roster, queue names, the "My level" row), never as a stand-in picture.
 - Usernames can change once every 30 days (`accounts.usernameChangedAt`).
 - `sessions.joinCode` is nullable text: set only for a private session (see "Private sessions" above).
+- `sessions.matchStyle` is text, `NOT NULL DEFAULT 'level'`; read it through `normalizeMatchStyle` (server) or
+  `styleOf` (browser), which turn anything unknown into `"level"`.
 
 ## Frontend map
 
