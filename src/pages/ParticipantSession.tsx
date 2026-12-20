@@ -25,7 +25,15 @@ import { StatStrip } from "../ui/StatTiles";
 import { Segmented } from "../ui/Segmented";
 import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt } from "../ui/CourtParts";
-import { courtSlots, eligiblePoolFor, myQueuedMatch, type MyQueuedMatch } from "../ui/live";
+import {
+  courtSlots,
+  eligiblePoolFor,
+  isOpenSlot,
+  myQueuedMatch,
+  OPEN_SLOT_LABEL,
+  withOpenSlots,
+  type MyQueuedMatch,
+} from "../ui/live";
 import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
@@ -308,7 +316,9 @@ export default function ParticipantSession() {
     setSession(s);
     setPlayers(p);
     setMatchData(m);
-    checkStatusChange(p, m.ongoing, m.queued, s.courtLabels);
+    // The display copy of the queue (Open slots for planned players still on
+    // court), so nobody is told "you're up" while they're still playing.
+    checkStatusChange(p, m.ongoing, withOpenSlots(m.queued, m.ongoing), s.courtLabels);
   }
 
   // Pops up a must-acknowledge dialog exactly once per distinct status --
@@ -351,6 +361,11 @@ export default function ParticipantSession() {
         { id: "history", label: "History", icon: "history" },
         { id: "me", label: "Me", icon: "user" },
       ];
+
+  // What the screens show of the queue: planned players still on court appear
+  // as Open slots (see withOpenSlots in src/ui/live.ts). The real queue stays in
+  // matchData for anything that works out who can play.
+  const shownQueued = withOpenSlots(matchData.queued, matchData.ongoing);
 
   // Where the back link leads when it isn't just returning to Home. A private
   // session isn't in any list or in an account's history, so its guests go
@@ -408,7 +423,7 @@ export default function ParticipantSession() {
                 player={me}
                 players={players}
                 ongoing={matchData.ongoing}
-                queued={matchData.queued}
+                queued={shownQueued}
                 courtLabels={session.courtLabels}
                 autoQueue={session.autoQueue}
               />
@@ -432,7 +447,7 @@ export default function ParticipantSession() {
             />
           </div>
           <NextUp
-            queued={matchData.queued}
+            queued={shownQueued}
             playerById={playerById}
             onOpenQueue={() => setTab("queue")}
             myId={myId}
@@ -462,7 +477,7 @@ export default function ParticipantSession() {
       )}
       {tab === "queue" && (
         <QueueTab
-          queued={matchData.queued}
+          queued={shownQueued}
           ongoing={matchData.ongoing}
           players={players}
           playerById={playerById}
@@ -534,6 +549,16 @@ function TeamColumn({
   return (
     <div className="matchup-team">
       {ids.map((id) => {
+        // A planned player who is still on court (withOpenSlots in live.ts):
+        // an empty dashed circle and "Open slot" until their court finishes.
+        if (isOpenSlot(id)) {
+          return (
+            <div className="matchup-player" key={id}>
+              <span className="avatar open-slot-avatar" style={{ width: size, height: size }} aria-hidden="true" />
+              <span className="matchup-name open-slot">{OPEN_SLOT_LABEL}</span>
+            </div>
+          );
+        }
         const p = playerById(id);
         return (
           <div className="matchup-player" key={id}>
@@ -789,7 +814,7 @@ function HomeStatus({
     status.kind === "onCourt" || (status.kind === "queued" && autoQueue)
       ? myQueuedMatch(player.id, queued)
       : null;
-  const nameOf = (id: number) => players.find((p) => p.id === id)?.name ?? "?";
+  const nameOf = (id: number) => (isOpenSlot(id) ? OPEN_SLOT_LABEL : (players.find((p) => p.id === id)?.name ?? "?"));
 
   // (A separate "Your match" card used to sit under this one. It repeated the
   // same four names that the Courts list directly below already shows, with

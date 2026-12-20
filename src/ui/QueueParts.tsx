@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { LEVEL_ICON, type Player } from "../api";
 import { Icon } from "./Icon";
 import { VsDivider } from "./CourtParts";
+import { isOpenSlot, OPEN_SLOT_LABEL } from "./live";
 
 // Pieces of the Queue tab, shared by the host's page and the player's page so
 // the two read the same. They only draw what the page hands them -- nothing
@@ -25,6 +26,8 @@ function PlayerName({
   restingLong?: Set<number>;
   myId?: number | null;
 }) {
+  // A planned player who is still on court (see withOpenSlots in live.ts).
+  if (isOpenSlot(id)) return <span className="queue-player open-slot">{OPEN_SLOT_LABEL}</span>;
   const name = player?.name ?? "?";
   const level = player ? LEVEL_ICON[player.level] : "";
   const mode = detail ? `${player?.playingMode === "chill" ? "😎" : "🏆"} ` : "";

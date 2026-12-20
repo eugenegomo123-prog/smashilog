@@ -24,7 +24,7 @@ import { SessionHeader } from "../ui/SessionHeader";
 import { StatTiles } from "../ui/StatTiles";
 import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt, VsDivider } from "../ui/CourtParts";
-import { courtSlots, eligiblePoolFor } from "../ui/live";
+import { courtSlots, eligiblePoolFor, originalOf, withOpenSlots } from "../ui/live";
 import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
@@ -251,8 +251,10 @@ function suggestionReason(match: Match, pool: Player[], quality: MatchQuality | 
 // Quality grade for a 2v2 match, straight from the shared scoring module --
 // based only on the four players' current levels, so it stays accurate even for
 // a match that was queued a while ago. Returns null for the (should-never-happen)
-// case of a malformed match that isn't a clean 2-vs-2.
-function qualityForMatch(match: Match, playerById: (id: number) => Player | undefined): MatchQuality | null {
+// case of a malformed match that isn't a clean 2-vs-2. A match shown with Open
+// slots is graded on the real planned players behind them (originalOf).
+function qualityForMatch(shown: Match, playerById: (id: number) => Player | undefined): MatchQuality | null {
+  const match = originalOf(shown);
   if (match.team1.length !== 2 || match.team2.length !== 2) return null;
   const levelOf = (id: number) => playerById(id)?.level ?? "C";
   return matchQuality(
@@ -824,7 +826,7 @@ function CourtsTab({
         ))}
       </div>
       <NextUp
-        queued={queued}
+        queued={withOpenSlots(queued, ongoing)}
         playerById={playerById}
         onOpenQueue={onOpenQueue}
         ongoing={ongoing}
@@ -1100,8 +1102,11 @@ function QueueTab({
       <p className="subtitle" style={{ marginBottom: 12 }}>
         First in line takes the next court that opens up. Players see this list.
       </p>
+      {/* Planned players still on court show as Open slots, for the host too
+          (withOpenSlots in src/ui/live.ts); the rest of this tab keeps the
+          real queue. */}
       <ActualQueueSection
-        queued={queued}
+        queued={withOpenSlots(queued, ongoing)}
         playerById={playerById}
         topRankedIds={topRankedIds}
         sessionId={sessionId}

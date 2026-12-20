@@ -1,6 +1,6 @@
 import { liveCourtLabel, type Court, type Match, type Player } from "../api";
 import { Icon } from "./Icon";
-import { joinLabels, matchesStillBlocking } from "./live";
+import { isOpenSlot, joinLabels, matchesStillBlocking, OPEN_SLOT_LABEL } from "./live";
 
 // How many matches to list under the first one while Auto queue is on.
 const THEN_ROWS = 2;
@@ -38,7 +38,8 @@ export function NextUp({
   const next = queued[0];
   const then = auto ? queued.slice(1, 1 + THEN_ROWS) : [];
   const more = queued.length - 1 - then.length;
-  const name = (id: number) => playerById(id)?.name ?? "?";
+  // An Open slot is a planned player who is still on court (withOpenSlots).
+  const name = (id: number) => (isOpenSlot(id) ? OPEN_SLOT_LABEL : (playerById(id)?.name ?? "?"));
   const mine = !!next && myId != null && [...next.team1, ...next.team2].includes(myId);
   const waitingFor =
     next && ongoing && courtLabels ? matchesStillBlocking(next, ongoing).map((m) => liveCourtLabel(courtLabels, m)) : [];
@@ -49,7 +50,9 @@ export function NextUp({
       {ids.map((id, i) => (
         <span key={id}>
           {i > 0 && " & "}
-          <span className={id === myId ? "next-name me" : "next-name"}>{name(id)}</span>
+          <span className={isOpenSlot(id) ? "next-name open-slot" : id === myId ? "next-name me" : "next-name"}>
+            {name(id)}
+          </span>
         </span>
       ))}
     </span>
@@ -70,7 +73,9 @@ export function NextUp({
           <div className="next-teams">
             <div className="next-team">
               {next.team1.map((id) => (
-                <span key={id}>{name(id)}</span>
+                <span key={id} className={isOpenSlot(id) ? "open-slot" : undefined}>
+                  {name(id)}
+                </span>
               ))}
             </div>
             <span className="next-vs" aria-hidden="true">
@@ -78,7 +83,9 @@ export function NextUp({
             </span>
             <div className="next-team right">
               {next.team2.map((id) => (
-                <span key={id}>{name(id)}</span>
+                <span key={id} className={isOpenSlot(id) ? "open-slot" : undefined}>
+                  {name(id)}
+                </span>
               ))}
             </div>
           </div>

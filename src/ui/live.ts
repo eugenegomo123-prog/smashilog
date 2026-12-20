@@ -42,9 +42,60 @@ export function courtSlots(courts: Court[], ongoing: Match[]): { slots: CourtSlo
 // The matches now on court that a queued match is still waiting for: any that has
 // at least one of its players in it. This only happens with Auto queue's
 // look-ahead -- the host's own queue never holds anyone who is on a court.
+// Works on a display copy from withOpenSlots too (it looks at the real match).
 export function matchesStillBlocking(queuedMatch: Match, ongoing: Match[]): Match[] {
-  const ids = new Set([...queuedMatch.team1, ...queuedMatch.team2]);
+  const real = originalOf(queuedMatch);
+  const ids = new Set([...real.team1, ...real.team2]);
   return ongoing.filter((m) => [...m.team1, ...m.team2].some((id) => ids.has(id)));
+}
+
+// ---------------------------------------------------------------------------
+// Open slots.
+//
+// Auto queue plans ahead, so a planned (auto) match can include players who are
+// still on a court. Nobody is shown by name until they are actually free:
+// their place reads "Open slot" (for players and the host alike), and fills in
+// when their court finishes -- the server re-checks the plan at that moment,
+// so the name that appears is someone who really is free. Matches the host
+// made by hand are shown exactly as chosen.
+//
+// withOpenSlots() makes the DISPLAY copy of the queue: in each planned match,
+// every player now on court is swapped for an id below zero (never a real
+// player id; isOpenSlot() spots them). Pages hand that copy to everything that
+// draws the queue -- the queue list, the "Next four" card, the player's Home
+// card and their "you're up" alerts -- and keep the real queue for anything
+// that decides who can play (waiting players, the match builder). So a player
+// who is still playing doesn't see "Your next match: #2 in line" until they're
+// off court.
+// ---------------------------------------------------------------------------
+
+export function isOpenSlot(id: number): boolean {
+  return id < 0;
+}
+
+export const OPEN_SLOT_LABEL = "Open slot";
+
+// Display copy -> the real match it was made from (so e.g. "Waiting for Court 2
+// to finish" can still be worked out from the real players).
+const realMatch = new WeakMap<Match, Match>();
+
+export function originalOf(match: Match): Match {
+  return realMatch.get(match) ?? match;
+}
+
+export function withOpenSlots(queued: Match[], ongoing: Match[]): Match[] {
+  const onCourt = new Set(ongoing.flatMap((m) => [...m.team1, ...m.team2]));
+  let nextSlotId = -1;
+  return queued.map((m) => {
+    if (!m.auto) return m;
+    const hide = (ids: number[]) => ids.map((id) => (onCourt.has(id) ? nextSlotId-- : id));
+    const team1 = hide(m.team1);
+    const team2 = hide(m.team2);
+    if (team1.every((id, i) => id === m.team1[i]) && team2.every((id, i) => id === m.team2[i])) return m;
+    const shown: Match = { ...m, team1, team2 };
+    realMatch.set(shown, m);
+    return shown;
+  });
 }
 
 // "Court 1", "Court 1 and Court 2", "Court 1, Court 2 and Court 3".

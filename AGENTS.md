@@ -171,6 +171,14 @@ would start. Planned matches carry `matches.auto = true` and an "Auto" tag in th
   take whichever queued match is actually ready (`selectMatchesToStart`), and the plan is re-checked whenever a match
   finishes. The player Home and the Live tab show it (`src/ui/live.ts` `myQueuedMatch` / `matchesStillBlocking`,
   `src/ui/NextUp.tsx`).
+- **Open slots on screen.** In an Auto-planned queued match, a player who is still on court is never shown by
+  name: the screens draw "Open slot" (dashed) until their court finishes, when the plan is re-checked and the slot
+  shows whoever was really chosen. It's display only — `withOpenSlots(queued, ongoing)` in `src/ui/live.ts`
+  swaps those ids for negative placeholder ids (`isOpenSlot`) in a copy of the queue. Pages pass that copy to
+  everything that draws or announces the queue (`QueueTeams`, the "Next four" `Matchup`, `NextUp`, the player's
+  Home card and `checkStatusChange` alerts — host and players alike) and keep the real queue for logic
+  (`eligiblePoolFor`, the custom builder, `planManualInsert`). `originalOf` gets the real match back (used for
+  the quality grade and "Waiting for Court 2 to finish"). Hand-made matches are always shown as chosen.
 - `players.gamesBaseline` (a head start for late arrivals) is read by the planner but **nothing ever sets it** — it
   is always 0. Simulated sessions showed that counting latecomers from zero already keeps them level with
   everyone, while a group-average baseline under-served them. Don't wire it up without re-running that check.
