@@ -60,7 +60,10 @@
 import {
   bestSplit,
   compareMetrics,
+  DEFAULT_MATCH_STYLE,
+  isAcceptableGrade,
   matchQuality,
+  type MatchStyle,
   type PairHistory,
   type PlayerForMatchmaking,
   type SuggestedSplit,
@@ -143,6 +146,9 @@ export interface AutoQueueInput {
   courtCount: number;
   now: number; // epoch ms
   maxQueueLength?: number;
+  // The session's match style (Same level / Balanced / Smart -- see
+  // matchmaking.ts). Left out = "level", the original behaviour.
+  style?: MatchStyle;
 }
 
 export interface PlannedMatch {
@@ -349,6 +355,7 @@ function cloneProjection(p: Projection): Projection {
 interface Env {
   courts: number;
   now: number;
+  style: MatchStyle;
   mode: LookaheadMode;
   activeIds: number[]; // sorted ascending, so every loop below is deterministic
   activeSet: Set<number>;
@@ -372,6 +379,7 @@ function buildEnv(input: AutoQueueInput): Env {
   return {
     courts,
     now: input.now,
+    style: input.style ?? DEFAULT_MATCH_STYLE,
     mode: lookaheadModeFor(active.length, courts),
     activeIds,
     activeSet: new Set(activeIds),
@@ -490,15 +498,19 @@ interface Candidate {
 }
 
 // Best match that includes `anchor`, trying every group of three others from
-// `others`. Groups that cannot beat the best skill spread found so far are
-// skipped without scoring -- exact, because skill spread is the first thing the
-// engine compares.
+// `others`, judged by the session's match style. In the "level" style, groups
+// that cannot beat the best skill spread found so far are skipped without
+// scoring -- exact, because skill spread is the first thing that style
+// compares. The other styles put something else first, so they score every
+// group (still only a few hundred with a 12-player shortlist).
 function bestWithAnchor(
   anchor: PlayerForMatchmaking,
   others: PlayerForMatchmaking[],
   history: PairHistory,
   now: number,
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
 ): Candidate | null {
+  const prune = style === "level";
   const la = levelIndex(anchor.level);
   const lv = others.map((p) => levelIndex(p.level));
   let best: Candidate | null = null;
@@ -508,10 +520,10 @@ function bestWithAnchor(
       for (let c = b + 1; c < others.length; c++) {
         const hi = Math.max(la, lv[a], lv[b], lv[c]);
         const lo = Math.min(la, lv[a], lv[b], lv[c]);
-        if (hi - lo > bestSpread) continue;
+        if (prune && hi - lo > bestSpread) continue;
         const four = [anchor, others[a], others[b], others[c]];
-        const split = bestSplit(four, history, now);
-        if (best === null || compareMetrics(split.metrics, best.split.metrics) < 0) {
+        const split = bestSplit(four, history, now, style);
+        if (best === null || compareMetrics(split.metrics, best.split.metrics, style) < 0) {
           best = { four, split };
           bestSpread = split.metrics.maxSkillSpread;
         }
@@ -521,12 +533,15 @@ function bestWithAnchor(
   return best;
 }
 
-function gradeIsAcceptable(c: Candidate): boolean {
+// Fair or better, graded the way the session's match style grades it (in
+// Balanced: by how even the teams are).
+function gradeIsAcceptable(c: Candidate, style: MatchStyle): boolean {
   const g = matchQuality(
     [c.split.team1[0].level, c.split.team1[1].level],
     [c.split.team2[0].level, c.split.team2[1].level],
+    style,
   ).grade;
-  return g === "excellent" || g === "good" || g === "fair";
+  return isAcceptableGrade(g);
 }
 
 function toEnginePlayer(id: number, pr: Projection, env: Env): PlayerForMatchmaking {
@@ -581,10 +596,11 @@ function pickNextMatch(pr: Projection, env: Env, slot: number, allowRelax: boole
   pr.history.justPlayedIds = new Set(env.activeIds.filter((id) => (pr.streak.get(id) ?? 0) >= 1));
 
   const pool = inLine.map((id) => toEnginePlayer(id, pr, env));
-  let chosen = bestWithAnchor(pool[0], pool.slice(1), pr.history, env.now);
+  let chosen = bestWithAnchor(pool[0], pool.slice(1), pr.history, env.now, env.style);
 
-  // Level guard.
-  if (chosen && !gradeIsAcceptable(chosen)) {
+  // Level guard (a "balance guard" in the Balanced style: the grade it checks
+  // follows the match style).
+  if (chosen && !gradeIsAcceptable(chosen, env.style)) {
     const waitedRounds = pr.idle.get(inLine[0]) ?? 0;
     if (waitedRounds < LEVEL_GUARD_PATIENCE_ROUNDS * env.courts) {
       for (let ai = 1; ai <= LEVEL_GUARD_ALTERNATIVES && ai < pool.length; ai++) {
@@ -593,8 +609,9 @@ function pickNextMatch(pr: Projection, env: Env, slot: number, allowRelax: boole
           pool.filter((_, i) => i !== ai),
           pr.history,
           env.now,
+          env.style,
         );
-        if (alt && gradeIsAcceptable(alt)) {
+        if (alt && gradeIsAcceptable(alt, env.style)) {
           chosen = alt;
           break;
         }

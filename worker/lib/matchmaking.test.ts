@@ -22,6 +22,8 @@ import {
   bestSplit,
   matchQuality,
   compareMetrics,
+  completeBalancedMatch,
+  normalizeMatchStyle,
   EMPTY_HISTORY,
   type PlayerForMatchmaking,
   type PairHistory,
@@ -195,6 +197,9 @@ describe("matchQuality", () => {
 describe("compareMetrics", () => {
   it("never lets rotation/repeat fairness outrank a real skill-spread difference", () => {
     const spreadOne: MatchMetrics = {
+      teamGapBucket: 0,
+      mirrorPenalty: 0,
+      smartClass: 0,
       maxSkillSpread: 1,
       totalSkillDistance: 4,
       teamStrengthDifference: 0,
@@ -208,6 +213,9 @@ describe("compareMetrics", () => {
       tieBreak: 0,
     };
     const spreadZeroButWorstEverywhereElse: MatchMetrics = {
+      teamGapBucket: 0,
+      mirrorPenalty: 0,
+      smartClass: 0,
       maxSkillSpread: 0,
       totalSkillDistance: 0,
       teamStrengthDifference: 0,
@@ -221,5 +229,89 @@ describe("compareMetrics", () => {
       tieBreak: 0,
     };
     expect(compareMetrics(spreadZeroButWorstEverywhereElse, spreadOne)).toBeLessThan(0);
+  });
+});
+
+// Match styles (sessions.matchStyle): "level" is the default and must behave
+// exactly as before; "balanced" evens out the TEAMS (levels may mix); "smart"
+// uses "level" when that gives a Fair-or-better match and an even mixed match
+// otherwise.
+describe("match styles", () => {
+  const levelsOfSplit = (s: { team1: PlayerForMatchmaking[]; team2: PlayerForMatchmaking[] }) =>
+    [s.team1.map((p) => p.level).sort().join("+"), s.team2.map((p) => p.level).sort().join("+")].sort();
+
+  it("grades A+D vs A+D Uneven in level, Excellent in balanced and smart", () => {
+    expect(matchQuality(["A", "D"], ["A", "D"]).grade).toBe("uneven");
+    expect(matchQuality(["A", "D"], ["A", "D"], "balanced").grade).toBe("excellent");
+    expect(matchQuality(["A", "D"], ["A", "D"], "smart").grade).toBe("excellent");
+  });
+
+  it("grades balanced by team difference only", () => {
+    expect(matchQuality(["A", "D"], ["B", "C"], "balanced").grade).toBe("excellent"); // 7 vs 7
+    expect(matchQuality(["A", "D"], ["B", "D"], "balanced").grade).toBe("good"); // 7 vs 6
+    expect(matchQuality(["A", "A"], ["D", "D"], "balanced").grade).toBe("poor"); // 10 vs 4
+    // Mirrored pairs cost less than merely equal totals.
+    expect(matchQuality(["A", "D"], ["A", "D"], "balanced").cost).toBeLessThan(
+      matchQuality(["A", "D"], ["B", "C"], "balanced").cost,
+    );
+  });
+
+  it("smart keeps the level grade whenever it is Fair or better", () => {
+    expect(matchQuality(["C", "C"], ["C", "B"], "smart")).toEqual(matchQuality(["C", "C"], ["C", "B"]));
+  });
+
+  it("balanced splits A, A, D, D into A+D vs A+D", () => {
+    const four = [player("A"), player("A"), player("D"), player("D")];
+    expect(levelsOfSplit(bestSplit(four, EMPTY_HISTORY, 0, "balanced"))).toEqual(["A+D", "A+D"]);
+  });
+
+  it("level (the default) is unchanged by the new styles", () => {
+    const four = [player("A"), player("B"), player("C"), player("D")];
+    expect(bestSplit(four, EMPTY_HISTORY, 0)).toEqual(bestSplit(four, EMPTY_HISTORY, 0, "level"));
+    const pool = ["A", "B", "B", "C", "C", "C", "D", "D", "E"].map((l) => player(l));
+    expect(generateSuggestedMatches(pool, EMPTY_HISTORY, 8, 2, 0)).toEqual(
+      generateSuggestedMatches(pool, EMPTY_HISTORY, 8, 2, 0, "level"),
+    );
+  });
+
+  it("balanced suggestions keep the teams even", () => {
+    const pool = ["A", "A", "B", "C", "D", "D", "E", "E"].map((l) => player(l));
+    const suggestions = generateSuggestedMatches(pool, EMPTY_HISTORY, 4, 2, 0, "balanced");
+    expect(suggestions.length).toBeGreaterThan(0);
+    for (const m of suggestions) {
+      const q = matchQuality(
+        [m.team1[0].level, m.team1[1].level],
+        [m.team2[0].level, m.team2[1].level],
+        "balanced",
+      );
+      expect(["excellent", "good"].includes(q.grade)).toBe(true);
+    }
+  });
+
+  it("smart falls back to an even mixed match when no close-level match exists", () => {
+    // Four players two levels apart in pairs: no Fair-or-better level match.
+    const four = [player("A"), player("A"), player("D"), player("D")];
+    expect(levelsOfSplit(bestSplit(four, EMPTY_HISTORY, 0, "smart"))).toEqual(["A+D", "A+D"]);
+  });
+
+  it("Balance match fills the open slots evenly, preferring fewer games on a tie", () => {
+    const a = player("A");
+    const d1 = player("D", { gamesPlayed: 3 });
+    const d2 = player("D", { gamesPlayed: 0 });
+    const c = player("C", { gamesPlayed: 0 });
+    const b = player("B", { gamesPlayed: 0 });
+    const result = completeBalancedMatch([a], [], [d1, d2, c, b], "balanced");
+    expect(result).not.toBeNull();
+    const t1 = result!.team1.map((p) => p.level).sort().join("+");
+    const t2 = result!.team2.map((p) => p.level).sort().join("+");
+    expect(matchQuality(result!.team1.map((p) => p.level) as [string, string], result!.team2.map((p) => p.level) as [string, string], "balanced").grade).toBe("excellent");
+    expect([t1, t2].sort()).toEqual(["A+D", "B+C"]);
+    expect([...result!.team1, ...result!.team2].some((p) => p.id === d1.id)).toBe(false);
+  });
+
+  it("unknown or missing styles fall back to level", () => {
+    expect(normalizeMatchStyle(undefined)).toBe("level");
+    expect(normalizeMatchStyle("chaos")).toBe("level");
+    expect(normalizeMatchStyle("balanced")).toBe("balanced");
   });
 });

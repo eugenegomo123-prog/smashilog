@@ -40,6 +40,26 @@
 // See `metricsOf` and `compareMetrics` for the implementation, and the module's
 // originating design brief for why each tier sits where it does.
 //
+// --- Match styles (the session's "Match style" setting) ---
+// The tier order above is the "level" style ("Same level"), the default and
+// the app's original behaviour. Two more styles reuse the same metrics with a
+// different order (see compareMetrics / matchQuality):
+//   "balanced" ("Balanced") -- even TEAMS first, levels may mix (A+D vs A+D):
+//       1. team difference, treating 0 and 1 as equally fine
+//       2. the same four players not more than twice (see compareBalanced)
+//       3. fewest games, 4. not straight off a court
+//       5. exact team difference (0 beats 1)
+//       6. new partner, 7. new 4-player group, 8. new opponents
+//       9. longest wait (see compareBalanced for why it's this late)
+//      10. mirrored pairs (A+D vs A+D over A+D vs B+C)
+//      11. smaller level spread, then the deterministic tiebreak.
+//   "smart" ("Smart") -- "level" whenever the match it makes grades Fair or
+//       better; when it can't, an evenly-split mixed match (Balanced, graded
+//       Good or better) instead of a lopsided same-ish-level one; failing both,
+//       back to "level". See smartClass in metricsOf.
+// Everything defaults to "level", so a caller that passes no style behaves
+// exactly as before.
+//
 // `generateSuggestedMatches` is the public entry point, and it's tiered at a
 // higher level too: the top half of the budget comes from
 // `generateBalancedMatches` (jointly optimizing roughly a round's worth of
@@ -67,6 +87,15 @@ export interface PlayerForMatchmaking {
   gamesPlayed: number;
   lastMatchEndedAt: string | null;
   preferredPartnerId: number | null;
+}
+
+// The session's "Match style" (sessions.matchStyle). See the module doc comment.
+export type MatchStyle = "level" | "balanced" | "smart";
+export const MATCH_STYLES: MatchStyle[] = ["level", "balanced", "smart"];
+export const DEFAULT_MATCH_STYLE: MatchStyle = "level";
+
+export function normalizeMatchStyle(value: unknown): MatchStyle {
+  return value === "balanced" || value === "smart" ? value : DEFAULT_MATCH_STYLE;
 }
 
 // A = highest, E = lowest. Used only for scoring -- never for display (see
@@ -211,7 +240,29 @@ function skillBalanceCost(team1Levels: [string, string], team2Levels: [string, s
 // four-level "A+E vs A+E" case -- equal team averages hiding a huge individual
 // mismatch, called out explicitly in the brief as something that must NOT
 // grade as excellent -- lands at 24 (poor).
-export function matchQuality(team1Levels: [string, string], team2Levels: [string, string]): MatchQuality {
+//
+// The grade depends on the session's match style:
+//   level    -- as above (how close the four levels are, then team balance).
+//   balanced -- how even the two TEAMS are (team difference 0 Excellent, 1
+//               Good, 2 Fair, 3 Uneven, 4+ Poor); mixed levels are the point.
+//   smart    -- the "level" grade when it's Fair or better; otherwise the
+//               better of the two grades (an evenly split mixed match shows as
+//               Good/Excellent, which is what Smart picked it for).
+export function matchQuality(
+  team1Levels: [string, string],
+  team2Levels: [string, string],
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
+): MatchQuality {
+  if (style === "balanced") return balancedQuality(team1Levels, team2Levels);
+  if (style === "smart") {
+    const level = matchQuality(team1Levels, team2Levels, "level");
+    if (isAcceptableGrade(level.grade)) return level;
+    const balanced = balancedQuality(team1Levels, team2Levels);
+    // Costs here only rank matches within the Smart style: an acceptable
+    // level match (0-12) always beats a fallback.
+    if (GRADE_RANK[balanced.grade] < GRADE_RANK[level.grade]) return { ...balanced, cost: 100 + balanced.cost };
+    return { ...level, cost: 200 + level.cost };
+  }
   const cost = skillBalanceCost(team1Levels, team2Levels);
   let grade: MatchGrade;
   if (cost <= 2) grade = "excellent";
@@ -222,6 +273,42 @@ export function matchQuality(team1Levels: [string, string], team2Levels: [string
   return { grade, cost, ...GRADE_INFO[grade] };
 }
 
+const GRADE_RANK: Record<MatchGrade, number> = { excellent: 0, good: 1, fair: 2, uneven: 3, poor: 4 };
+
+// Fair or better -- what the Auto queue's guard and Smart treat as "fine".
+export function isAcceptableGrade(grade: MatchGrade): boolean {
+  return GRADE_RANK[grade] <= GRADE_RANK.fair;
+}
+
+// |team1 total - team2 total|, with A=5 ... E=1.
+function teamGapOf(team1Levels: [string, string], team2Levels: [string, string]): number {
+  return Math.abs(
+    levelScore(team1Levels[0]) + levelScore(team1Levels[1]) - levelScore(team2Levels[0]) - levelScore(team2Levels[1]),
+  );
+}
+
+// 0 when both teams are made the same way (A+D vs A+D); otherwise how far the
+// two stronger and the two weaker partners are apart (A+D vs B+C = 2).
+function mirrorPenaltyOf(team1Levels: [string, string], team2Levels: [string, string]): number {
+  const s1 = team1Levels.map(levelScore);
+  const s2 = team2Levels.map(levelScore);
+  return Math.abs(Math.max(...s1) - Math.max(...s2)) + Math.abs(Math.min(...s1) - Math.min(...s2));
+}
+
+function balancedQuality(team1Levels: [string, string], team2Levels: [string, string]): MatchQuality {
+  const gap = teamGapOf(team1Levels, team2Levels);
+  const grade: MatchGrade = gap === 0 ? "excellent" : gap === 1 ? "good" : gap === 2 ? "fair" : gap === 3 ? "uneven" : "poor";
+  return { grade, cost: gap * 10 + mirrorPenaltyOf(team1Levels, team2Levels), ...GRADE_INFO[grade] };
+}
+
+// Smart's preference class for a split (lower is better): 0 = a same-level
+// match graded Fair or better, 1 = otherwise an evenly split mixed match
+// (Balanced grade Good or better), 2 = neither.
+function smartClassOf(team1Levels: [string, string], team2Levels: [string, string]): number {
+  if (isAcceptableGrade(matchQuality(team1Levels, team2Levels, "level").grade)) return 0;
+  return GRADE_RANK[balancedQuality(team1Levels, team2Levels).grade] <= GRADE_RANK.good ? 1 : 2;
+}
+
 // ---------------------------------------------------------------------------
 // MatchMetrics -- the full, tiered description of one candidate match used to
 // pick between candidates. See the module doc comment at the top of this file
@@ -230,6 +317,10 @@ export function matchQuality(team1Levels: [string, string], team2Levels: [string
 // ---------------------------------------------------------------------------
 
 export interface MatchMetrics {
+  // Used only by the "balanced" and "smart" styles (see compareMetrics):
+  teamGapBucket: number; // team difference, with 0 and 1 counted as the same (0)
+  mirrorPenalty: number; // see mirrorPenaltyOf
+  smartClass: number; // see smartClassOf
   maxSkillSpread: number;
   totalSkillDistance: number;
   teamStrengthDifference: number;
@@ -349,7 +440,13 @@ export function metricsOf(
   // output (see the design brief's "tie-breaking stability" requirement).
   const tieBreak = four.reduce((sum, p) => sum + p.id, 0);
 
+  const levels1: [string, string] = [team1[0].level, team1[1].level];
+  const levels2: [string, string] = [team2[0].level, team2[1].level];
+
   return {
+    teamGapBucket: teamStrengthDifference <= 1 ? 0 : teamStrengthDifference,
+    mirrorPenalty: mirrorPenaltyOf(levels1, levels2),
+    smartClass: smartClassOf(levels1, levels2),
     maxSkillSpread,
     totalSkillDistance,
     teamStrengthDifference,
@@ -370,7 +467,52 @@ export function metricsOf(
 // current one is an exact tie (0 is falsy) -- see the module doc comment for
 // why this, rather than a weighted sum, is what guarantees a higher-priority
 // tier can never be overridden by a lower one.
-export function compareMetrics(a: MatchMetrics, b: MatchMetrics): number {
+//
+// `style` picks the tier order (see the module doc comment); "level" -- the
+// default -- is the original order, unchanged.
+export function compareMetrics(a: MatchMetrics, b: MatchMetrics, style: MatchStyle = DEFAULT_MATCH_STYLE): number {
+  if (style === "balanced") return compareBalanced(a, b);
+  if (style === "smart") {
+    return (
+      a.smartClass - b.smartClass ||
+      (a.smartClass === 1 && b.smartClass === 1 ? compareBalanced(a, b) : compareLevel(a, b))
+    );
+  }
+  return compareLevel(a, b);
+}
+
+// Why "the same four again" sits so high: when a court finishes, its four
+// players rest together and have the same number of games, so "fewest games"
+// alone sends that same four back on together, all session long. In simulated
+// 3-hour sessions with exactly 4 spare players (16 on 3 courts, 20 on 4) that
+// meant ~1.4 repeated partners per match. Allowing the same four at most twice
+// (sameFourBeyondTwice) brings variety and idle-court time back in line with
+// the "level" style while keeping games far more even. Exact waiting time
+// comes late: the Auto queue already builds each match around the player who
+// has waited longest.
+function sameFourBeyondTwice(m: MatchMetrics): number {
+  return Math.max(0, m.matchupFrequencyPenalty - 1);
+}
+
+function compareBalanced(a: MatchMetrics, b: MatchMetrics): number {
+  return (
+    a.teamGapBucket - b.teamGapBucket ||
+    sameFourBeyondTwice(a) - sameFourBeyondTwice(b) ||
+    a.gamesPlayedPenalty - b.gamesPlayedPenalty ||
+    a.consecutiveGamePenalty - b.consecutiveGamePenalty ||
+    a.teamStrengthDifference - b.teamStrengthDifference ||
+    a.repeatPartnerPenalty - b.repeatPartnerPenalty ||
+    a.matchupFrequencyPenalty - b.matchupFrequencyPenalty ||
+    a.repeatOpponentPenalty - b.repeatOpponentPenalty ||
+    a.waitPriority - b.waitPriority ||
+    a.mirrorPenalty - b.mirrorPenalty ||
+    a.maxSkillSpread - b.maxSkillSpread ||
+    a.totalSkillDistance - b.totalSkillDistance ||
+    a.tieBreak - b.tieBreak
+  );
+}
+
+function compareLevel(a: MatchMetrics, b: MatchMetrics): number {
   return (
     a.maxSkillSpread - b.maxSkillSpread ||
     a.totalSkillDistance - b.totalSkillDistance ||
@@ -395,6 +537,9 @@ export function compareMetrics(a: MatchMetrics, b: MatchMetrics): number {
 // would be to a single candidate's metrics.
 function addMetrics(a: MatchMetrics, b: MatchMetrics): MatchMetrics {
   return {
+    teamGapBucket: a.teamGapBucket + b.teamGapBucket,
+    mirrorPenalty: a.mirrorPenalty + b.mirrorPenalty,
+    smartClass: a.smartClass + b.smartClass,
     maxSkillSpread: a.maxSkillSpread + b.maxSkillSpread,
     totalSkillDistance: a.totalSkillDistance + b.totalSkillDistance,
     teamStrengthDifference: a.teamStrengthDifference + b.teamStrengthDifference,
@@ -444,18 +589,24 @@ function allSplitsRanked(
   four: PlayerForMatchmaking[],
   history: PairHistory,
   now: number,
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
 ): (SuggestedSplit & { metrics: MatchMetrics })[] {
   return allSplits(four)
     .map(([team1, team2]) => ({ team1, team2, metrics: metricsOf(team1, team2, history, now) }))
-    .sort((x, y) => compareMetrics(x.metrics, y.metrics));
+    .sort((x, y) => compareMetrics(x.metrics, y.metrics, style));
 }
 
 // Given exactly 4 players, find the 2v2 split the tiered comparator prefers:
 // closest team balance first (with within-team gap as its own tiebreak), then
 // whichever split best respects stated partner preferences and avoids either
 // player's most recent partner/opponent.
-export function bestSplit(four: PlayerForMatchmaking[], history: PairHistory, now: number): SuggestedSplit & { metrics: MatchMetrics } {
-  return allSplitsRanked(four, history, now)[0];
+export function bestSplit(
+  four: PlayerForMatchmaking[],
+  history: PairHistory,
+  now: number,
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
+): SuggestedSplit & { metrics: MatchMetrics } {
+  return allSplitsRanked(four, history, now, style)[0];
 }
 
 // ---------------------------------------------------------------------------
@@ -477,11 +628,17 @@ export function bestSplit(four: PlayerForMatchmaking[], history: PairHistory, no
 //      combined metrics (see `addMetrics`), up to a fixed number of passes.
 //      Standard bounded local search (akin to 2-opt) -- polynomial in the
 //      (small) number of groups, not combinatorial in the pool.
-function optimizeRound(shortlist: PlayerForMatchmaking[], history: PairHistory, now: number): PlayerForMatchmaking[][] {
+function optimizeRound(
+  shortlist: PlayerForMatchmaking[],
+  history: PairHistory,
+  now: number,
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
+): PlayerForMatchmaking[][] {
   const groupCount = Math.floor(shortlist.length / 4);
   if (groupCount === 0) return [];
 
-  const metricsOfGroup = (four: PlayerForMatchmaking[]) => bestSplit(four, history, now).metrics;
+  const metricsOfGroup = (four: PlayerForMatchmaking[]) => bestSplit(four, history, now, style).metrics;
+  const compare = (x: MatchMetrics, y: MatchMetrics) => compareMetrics(x, y, style);
 
   const remaining = sortByPriority(shortlist);
   const groups: PlayerForMatchmaking[][] = [];
@@ -495,7 +652,7 @@ function optimizeRound(shortlist: PlayerForMatchmaking[], history: PairHistory, 
         for (let k = j + 1; k < remaining.length; k++) {
           const four = [anchor, remaining[i], remaining[j], remaining[k]];
           const metrics = metricsOfGroup(four);
-          if (!best || compareMetrics(metrics, best.metrics) < 0) {
+          if (!best || compare(metrics, best.metrics) < 0) {
             best = { players: [remaining[i], remaining[j], remaining[k]], metrics };
           }
         }
@@ -532,7 +689,7 @@ function optimizeRound(shortlist: PlayerForMatchmaking[], history: PairHistory, 
             groups[gi][pi] = b;
             groups[gj][pj] = a;
             const after = pairMetrics(gi, gj);
-            if (compareMetrics(after, before) < 0) {
+            if (compare(after, before) < 0) {
               improved = true;
               break outer;
             }
@@ -545,7 +702,7 @@ function optimizeRound(shortlist: PlayerForMatchmaking[], history: PairHistory, 
           const a = groups[gi][pi];
           groups[gi][pi] = bench[bi];
           const after = metricsOfGroup(groups[gi]);
-          if (compareMetrics(after, before) < 0) {
+          if (compare(after, before) < 0) {
             bench[bi] = a;
             improved = true;
             break outer;
@@ -598,6 +755,7 @@ function generateBalancedMatches(
   count: number,
   courtCount: number,
   now: number,
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
 ): SuggestedMatch[] {
   if (pool.length < 4) return [];
   const ranked = sortByPriority(pool);
@@ -613,7 +771,7 @@ function generateBalancedMatches(
 
   while (remainingPool.length >= 4 && allGroups.length < count) {
     const shortlist = remainingPool.slice(0, Math.min(remainingPool.length, shortlistCap));
-    const groups = optimizeRound(shortlist, history, now);
+    const groups = optimizeRound(shortlist, history, now, style);
     if (groups.length === 0) break;
 
     let addedAny = false;
@@ -634,8 +792,8 @@ function generateBalancedMatches(
   // Best (most-preferred) group first, so a tight suggestion budget still favors
   // the strongest matchups available.
   const rankedGroups = allGroups
-    .map((four) => ({ four, split: bestSplit(four, history, now) }))
-    .sort((x, y) => compareMetrics(x.split.metrics, y.split.metrics));
+    .map((four) => ({ four, split: bestSplit(four, history, now, style) }))
+    .sort((x, y) => compareMetrics(x.split.metrics, y.split.metrics, style));
 
   const suggestions: SuggestedMatch[] = [];
   const usedPairKeys = new Set<string>();
@@ -654,7 +812,7 @@ function generateBalancedMatches(
   if (suggestions.length < count) {
     for (const four of allGroups) {
       if (suggestions.length >= count) break;
-      for (const split of allSplitsRanked(four, history, now)) {
+      for (const split of allSplitsRanked(four, history, now, style)) {
         if (suggestions.length >= count) break;
         const key = pairKey(split.team1, split.team2);
         if (usedPairKeys.has(key)) continue;
@@ -702,6 +860,7 @@ function generateFairnessMatches(
   count: number,
   usedPairKeys: Set<string>,
   now: number,
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
 ): SuggestedMatch[] {
   if (count <= 0 || pool.length < 4) return [];
   const ranked = sortByPriority(pool);
@@ -712,7 +871,7 @@ function generateFairnessMatches(
   const suggestions: SuggestedMatch[] = [];
   for (let i = 0; i + 4 <= queue.length && suggestions.length < count; i += 4) {
     const four = queue.slice(i, i + 4);
-    const split = bestSplit(four, history, now);
+    const split = bestSplit(four, history, now, style);
     const key = pairKey(split.team1, split.team2);
     if (usedPairKeys.has(key)) continue;
     usedPairKeys.add(key);
@@ -740,22 +899,24 @@ function generateFairnessMatches(
 // played" (see PairHistory) -- pass `EMPTY_HISTORY` when there's no completed-
 // match history yet (a session's very first suggestions). `now` is the
 // reference time for wait-priority (defaults to the real current time; tests
-// pass a fixed value for reproducibility).
+// pass a fixed value for reproducibility). `style` is the session's match style
+// (see the module doc comment); the two tiers keep their roles in every style.
 export function generateSuggestedMatches(
   pool: PlayerForMatchmaking[],
   history: PairHistory,
   count = 8,
   courtCount = 3,
   now: number = Date.now(),
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
 ): SuggestedMatch[] {
   if (pool.length < 4) return [];
 
   const balancedBudget = Math.ceil(count / 2);
-  const balanced = generateBalancedMatches(pool, history, balancedBudget, courtCount, now);
+  const balanced = generateBalancedMatches(pool, history, balancedBudget, courtCount, now, style);
 
   const coveredIds = new Set(balanced.flatMap((m) => [...m.team1, ...m.team2]).map((p) => p.id));
   const usedPairKeys = new Set(balanced.map((m) => pairKey(m.team1, m.team2)));
-  const fairness = generateFairnessMatches(pool, coveredIds, history, count - balanced.length, usedPairKeys, now);
+  const fairness = generateFairnessMatches(pool, coveredIds, history, count - balanced.length, usedPairKeys, now, style);
 
   return [...balanced, ...fairness];
 }
@@ -799,10 +960,17 @@ function combinations<T>(items: T[], k: number): T[][] {
 // combination is fine -- a single session's eligible pool is small enough
 // (tens of players, not thousands) that even choosing all 4 from scratch is
 // instant.
+//
+// `style` is the session's match style: "best" means the lowest matchQuality
+// cost for that style (in Balanced, the most even teams). Outside the default
+// "level" style many picks tie on cost (any two players that even the teams
+// out), so ties go to whoever has played the fewest games -- the same "fair
+// turns" rule as everywhere else. "level" keeps its original behaviour.
 export function completeBalancedMatch(
   filledTeam1: PlayerForMatchmaking[],
   filledTeam2: PlayerForMatchmaking[],
   candidates: PlayerForMatchmaking[],
+  style: MatchStyle = DEFAULT_MATCH_STYLE,
 ): { team1: PlayerForMatchmaking[]; team2: PlayerForMatchmaking[] } | null {
   const need1 = 2 - filledTeam1.length;
   const need2 = 2 - filledTeam2.length;
@@ -810,7 +978,7 @@ export function completeBalancedMatch(
   const totalNeed = need1 + need2;
   if (totalNeed === 0 || candidates.length < totalNeed) return null;
 
-  let best: { team1: PlayerForMatchmaking[]; team2: PlayerForMatchmaking[]; cost: number } | null = null;
+  let best: { team1: PlayerForMatchmaking[]; team2: PlayerForMatchmaking[]; cost: number; games: number } | null = null;
 
   for (const combo of combinations(candidates, totalNeed)) {
     for (const team1Picks of combinations(combo, need1)) {
@@ -818,8 +986,11 @@ export function completeBalancedMatch(
       if (team2Picks.length !== need2) continue;
       const team1 = [...filledTeam1, ...team1Picks];
       const team2 = [...filledTeam2, ...team2Picks];
-      const cost = matchQuality([team1[0].level, team1[1].level], [team2[0].level, team2[1].level]).cost;
-      if (!best || cost < best.cost) best = { team1, team2, cost };
+      const cost = matchQuality([team1[0].level, team1[1].level], [team2[0].level, team2[1].level], style).cost;
+      const games = combo.reduce((sum, p) => sum + p.gamesPlayed, 0);
+      const better =
+        !best || cost < best.cost || (style !== "level" && cost === best.cost && games < best.games);
+      if (better) best = { team1, team2, cost, games };
     }
   }
 

@@ -928,3 +928,38 @@ describe("a mock session, start to finish", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Match styles: the planner judges matches the session's way.
+// ---------------------------------------------------------------------------
+
+describe("planAutoQueue match styles", () => {
+  // Two A's, two B's, two C's, two D's, two E's on 2 courts, nobody playing yet.
+  const mixed = ["A", "A", "B", "B", "C", "C", "D", "D", "E", "E"].map((level, i) => player(i + 1, level));
+  const teamGap = (m: { team1: number[]; team2: number[] }) => {
+    const score: Record<string, number> = { A: 5, B: 4, C: 3, D: 2, E: 1 };
+    const lv = (id: number) => score[mixed[id - 1].level];
+    return Math.abs(lv(m.team1[0]) + lv(m.team1[1]) - lv(m.team2[0]) - lv(m.team2[1]));
+  };
+
+  it("leaving the style out is the same as 'level'", () => {
+    const input = { players: mixed, matches: [], courtCount: 2, now: at(0) };
+    expect(planAutoQueue(input)).toEqual(planAutoQueue({ ...input, style: "level" }));
+  });
+
+  it("balanced plans evenly matched teams (difference 0 or 1)", () => {
+    const plan = planAutoQueue({ players: mixed, matches: [], courtCount: 2, now: at(0), style: "balanced" });
+    expect(plan.add.length).toBeGreaterThan(0);
+    for (const m of plan.add) expect(teamGap(m)).toBeLessThanOrEqual(1);
+  });
+
+  it("every style still gives the players with the fewest games the next match", () => {
+    // Players 1-4 have each played twice already; everyone else is fresh.
+    const matches = [finished([1, 2, 3, 4], 0, 15), finished([1, 3, 2, 4], 16, 30)];
+    for (const style of ["level", "balanced", "smart"] as const) {
+      const plan = planAutoQueue({ players: mixed, matches, courtCount: 1, now: at(31), style });
+      expect(plan.add.length).toBeGreaterThan(0);
+      expect(idsOf(plan.add[0]).some((id) => id <= 4)).toBe(false);
+    }
+  });
+});
