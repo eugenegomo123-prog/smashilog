@@ -45,10 +45,11 @@ here, update this file in the same change.
     number of queries per request low (`recomputeSessionStats` skips unchanged players for this reason; the
     assign / custom-match routes with Auto queue on made about 10–16 calls in simulation), and write code that stays
     correct if two requests interleave (e.g. `runAutoQueue` re-counts the queue right before inserting).
-- **Pure modules shared with the browser:** `worker/lib/matchmaking.ts` and `worker/lib/autoqueue.ts` have no I/O
-  and import nothing but each other, and `src/pages/HostSession.tsx` imports them directly so the screen shows
-  exactly what the server will do (match quality grades, "small group" hint, "this replaces N planned matches").
-  Keep both free of database, Worker-only and Node-only code.
+- **Pure modules shared with the browser:** `worker/lib/matchmaking.ts`, `worker/lib/autoqueue.ts` and
+  `worker/lib/editMatch.ts` have no I/O and import nothing but each other, and the host screens
+  (`src/pages/HostSession.tsx`, `src/ui/EditPlayers.tsx`) import them directly so the screen shows exactly what
+  the server will do (match quality grades, "small group" hint, "this replaces N planned matches", which "Edit
+  players" moves are allowed). Keep them free of database, Worker-only and Node-only code.
 
 ## Host, guests and accounts
 
@@ -124,6 +125,17 @@ Finishing a match is `PATCH /api/matches/:id`: it saves the score, calls `recomp
 ratings. Editing a score later re-runs the stats only. `DELETE /api/matches/:id` rolls the rating change back (when
 safe), deletes the match, recomputes stats and, if it was on a court, fills it again. Suggestions can't be deleted
 that way.
+
+**Editing players** (the queuemaster's "Edit players" on a court card, "Edit" on a queue card;
+`src/ui/EditPlayers.tsx`). Each change is one swap, `POST /api/matches/:id/swap { out, in, from }`: `in` takes
+`out`'s exact spot. `from` = this match → the two switch places (changes partners); `from` = null → `in` was
+waiting and `out` goes back to waiting (an `ongoing` match counts no game for them — only the four on court when
+the score is saved get the result and rating); `from` = another `ongoing` or `queued` match → the two trade places.
+The rules are the pure `planPlayerSwap` in `worker/lib/editMatch.ts` (tests in `editMatch.test.ts`), which the
+panel also uses to offer only allowed moves: nobody twice in one match or on two courts at once (a queued match
+may still hold someone who is on court, like Auto's plan-ahead). A `queued` match that is edited (either side of
+a trade) gets `auto = false`, so the Auto queue never re-plans it. Afterwards the route calls
+`fillOpenCourtsFromQueue(..., { replan: true })`. Players hidden as Open slots stay hidden in the panel too.
 
 With Auto queue **off**, anyone in an `ongoing` or `queued` match is unavailable for new suggestions
 (`playerIdsUnavailable` in `stats.ts`) and for assign-match / custom-match (`blockedForManualMatch`).
@@ -339,8 +351,8 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
 
 ## Testing and checking your work
 
-- There is **no test runner installed** (no `npm test`). `worker/lib/rating.test.ts`, `matchmaking.test.ts` and
-  `autoqueue.test.ts` are written against vitest-style `describe` / `it` / `expect` and are excluded from the
+- There is **no test runner installed** (no `npm test`). `worker/lib/rating.test.ts`, `matchmaking.test.ts`,
+  `autoqueue.test.ts` and `editMatch.test.ts` are written against vitest-style `describe` / `it` / `expect` and are excluded from the
   Worker type-check. They call the pure functions with fixed inputs and clocks, so they run as-is once a runner is
   added — or, where installing isn't possible, with a tiny stand-in that provides those three functions. If you add
   vitest, update `package-lock.json` too (see above).

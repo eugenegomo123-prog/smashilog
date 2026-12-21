@@ -3231,3 +3231,64 @@ button.back-link {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* The host's "Edit players" panel (src/ui/EditPlayers.tsx). */
+.edit-players-btn {
+  margin-top: 10px;
+}
+
+.edit-players {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.edit-teams {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.edit-vs {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+button.chip.pick {
+  min-height: 44px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+button.chip.pick:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+button.chip.pick.open-slot {
+  border-style: dashed;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.edit-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.edit-group-title {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.queue-actions .btn + .btn {
+  margin-left: 0;
+}

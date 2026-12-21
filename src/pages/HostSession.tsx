@@ -32,6 +32,7 @@ import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
 import { Segmented } from "../ui/Segmented";
+import { EditPlayers, type EditContext } from "../ui/EditPlayers";
 import { Fold } from "../ui/Fold";
 import { formatDateLong, formatDateTime } from "../dates";
 // Pure, dependency-free scoring module shared with the Worker's matchmaking
@@ -816,6 +817,8 @@ function CourtsTab({
   // ids existed falls back to the label) -- see courtSlots in ../ui/live.
   const { slots, extra } = courtSlots(session.courtLabels, ongoing);
   const waiting = eligiblePoolFor(players, ongoing, queued).length;
+  // For "Edit players" on each court (see ../ui/EditPlayers).
+  const editCtx: EditContext = { players, ongoing, queued, courtLabels: session.courtLabels };
 
   return (
     <div>
@@ -843,6 +846,7 @@ function CourtsTab({
               courtLabels={session.courtLabels}
               playerById={playerById}
               topRankedIds={topRankedIds}
+              editCtx={editCtx}
               onChanged={onChanged}
             />
           ) : (
@@ -856,6 +860,7 @@ function CourtsTab({
             courtLabels={session.courtLabels}
             playerById={playerById}
             topRankedIds={topRankedIds}
+            editCtx={editCtx}
             onChanged={onChanged}
           />
         ))}
@@ -877,14 +882,18 @@ function ScoreCard({
   courtLabels,
   playerById,
   topRankedIds,
+  editCtx,
   onChanged,
 }: {
   match: Match;
   courtLabels: Court[];
   playerById: (id: number) => Player | undefined;
   topRankedIds: Set<number>;
+  editCtx: EditContext;
   onChanged: () => void;
 }) {
+  // "Edit players" open: the card shows the editor instead of the score boxes.
+  const [editing, setEditing] = useState(false);
   const [score1, setScore1] = useState("");
   const [score2, setScore2] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -927,6 +936,15 @@ function ScoreCard({
   }
 
   const flags = matchFlags(match.team1, match.team2, playerById, topRankedIds);
+
+  if (editing) {
+    return (
+      <div className={matchCardClass(flags)}>
+        <CourtHead label={liveCourtLabel(courtLabels, match)} startedAt={match.startedAt} />
+        <EditPlayers match={match} ctx={editCtx} onChanged={onChanged} onDone={() => setEditing(false)} />
+      </div>
+    );
+  }
 
   return (
     <div className={matchCardClass(flags)}>
@@ -971,6 +989,10 @@ function ScoreCard({
           {removing ? "Removing…" : "Remove match"}
         </button>
       </div>
+      <button type="button" className="btn small block with-icon edit-players-btn" onClick={() => setEditing(true)}>
+        <Icon name="pencil" size={16} />
+        Edit players
+      </button>
     </div>
   );
 }
@@ -1186,7 +1208,8 @@ function QueueTab({
         playerById={playerById}
         topRankedIds={topRankedIds}
         sessionId={sessionId}
-        style={style}
+        editCtx={{ players, ongoing, queued, courtLabels: session.courtLabels }}
+          style={style}
           onChanged={onChanged}
       />
 
@@ -1514,6 +1537,7 @@ function ActualQueueSection({
   topRankedIds,
   sessionId,
   style,
+  editCtx,
   onChanged,
 }: {
   queued: Match[];
@@ -1521,9 +1545,13 @@ function ActualQueueSection({
   topRankedIds: Set<number>;
   sessionId: number;
   style: MatchStyle;
+  // For "Edit players" (see ../ui/EditPlayers) -- holds the real queue.
+  editCtx: EditContext;
   onChanged: () => void;
 }) {
   const [busyId, setBusyId] = useState<number | null>(null);
+  // The queued match whose "Edit players" panel is open, if any.
+  const [editingId, setEditingId] = useState<number | null>(null);
 
   async function move(index: number, delta: number) {
     const newIndex = index + delta;
@@ -1561,6 +1589,24 @@ function ActualQueueSection({
       {queued.map((m, i) => {
         const flags = matchFlags(m.team1, m.team2, playerById, topRankedIds);
         const busy = busyId === m.id;
+        if (editingId === m.id) {
+          return (
+            <QueueMatchCard
+              key={m.id}
+              n={i + 1}
+              hero={i === 0}
+              className={matchCardClass(flags)}
+              head={m.auto ? <span className="auto-tag">Auto</span> : undefined}
+            >
+              <EditPlayers
+                match={originalOf(m)}
+                ctx={editCtx}
+                onChanged={onChanged}
+                onDone={() => setEditingId(null)}
+              />
+            </QueueMatchCard>
+          );
+        }
         return (
           <QueueMatchCard
             key={m.id}
@@ -1587,6 +1633,10 @@ function ActualQueueSection({
                   disabled={i === queued.length - 1 || busy}
                 >
                   <Icon name="arrow-down" />
+                </button>
+                <button className="btn small" onClick={() => setEditingId(m.id)} disabled={busy}>
+                  <Icon name="pencil" size={16} />
+                  Edit
                 </button>
                 <button className="btn small danger" onClick={() => remove(m.id)} disabled={busy}>
                   <Icon name="trash" size={16} />

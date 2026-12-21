@@ -16,6 +16,7 @@ import {
 import { hashPassword, verifyPassword } from "./lib/passwords";
 import { pickBestie, pickRival, slimRecord } from "./lib/bestieRival";
 import { normalizeMatchStyle } from "./lib/matchmaking";
+import { planPlayerSwap } from "./lib/editMatch";
 import { regenerateQueue } from "./lib/regenerate";
 import {
   autoQueueIsOn,
@@ -1233,6 +1234,57 @@ app.post("/api/players/:id/reset-password", async (c) => {
 
   const { hash, salt } = await hashPassword(newPassword);
   await db.update(accounts).set({ passwordHash: hash, passwordSalt: salt }).where(eq(accounts.id, player.accountId));
+  return c.json({ ok: true });
+});
+
+// POST /api/matches/:id/swap -- the host's "Edit players" on a match that is on a
+// court or in the queue. Body: { out, in, from } -- player `out` leaves this match
+// and `in` takes their spot; `from` is the match `in` is in now (this match to
+// switch places, another match to trade places, null for a waiting player). The
+// rules are the pure planPlayerSwap (worker/lib/editMatch.ts). A queued match that
+// is edited becomes a hand-made one, so the Auto queue never re-plans it.
+app.post("/api/matches/:id/swap", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isFinite(id)) return c.text("Invalid match id", 400);
+  if (!(await requireHost(c.req.raw, hostSecret(c.env)))) return c.text("Unauthorized", 401);
+  const db = getDb(c.env.DATABASE_URL);
+  const body = await c.req.json().catch(() => ({}));
+  const out = Number(body.out);
+  const incoming = Number(body.in);
+  const from = body.from === null || body.from === undefined ? null : Number(body.from);
+  if (!Number.isFinite(out) || !Number.isFinite(incoming) || (from !== null && !Number.isFinite(from))) {
+    return c.json({ error: "out, in and from are required" }, 400);
+  }
+  const [match] = await db.select().from(matches).where(eq(matches.id, id));
+  if (!match) return c.text("Not found", 404);
+  const sessionId = match.sessionId;
+  const allMatches = await db.select().from(matches).where(eq(matches.sessionId, sessionId));
+  const sessionPlayers = await db.select().from(players).where(eq(players.sessionId, sessionId));
+  const plan = planPlayerSwap(
+    allMatches.map((m) => ({ id: m.id, status: m.status, team1: m.team1 as number[], team2: m.team2 as number[] })),
+    sessionPlayers,
+    { matchId: id, out, in: incoming, fromMatchId: from },
+  );
+  if (!plan.ok) return c.json({ error: plan.error }, 400);
+
+  for (const change of plan.changes) {
+    const row = allMatches.find((m) => m.id === change.id);
+    await db
+      .update(matches)
+      .set({ team1: change.team1, team2: change.team2, ...(row?.status === "queued" ? { auto: false } : {}) })
+      .where(eq(matches.id, change.id));
+  }
+  // A waiting player who was just put in a match makes any suggestion with them in
+  // it out of date (same as queueing a match by hand).
+  if (from === null) {
+    const staleIds = allMatches
+      .filter((m) => m.status === "suggested" && [...(m.team1 as number[]), ...(m.team2 as number[])].includes(incoming))
+      .map((m) => m.id);
+    if (staleIds.length > 0) await db.delete(matches).where(inArray(matches.id, staleIds));
+  }
+  // A queued match may now be ready for an open court (someone still on court was
+  // swapped out of it), and the Auto queue re-checks its plan around the change.
+  await fillOpenCourtsFromQueue(db, sessionId, { replan: true });
   return c.json({ ok: true });
 });
 

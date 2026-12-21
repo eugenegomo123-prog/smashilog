@@ -592,6 +592,14 @@ export const api = {
   // plans them again from the current situation. Matches built by hand stay as they are.
   rebuildAutoQueue: (sessionId: number) =>
     request<{ ok: true }>(`/sessions/${sessionId}/auto-queue/rebuild`, { method: "POST" }),
+  // Host-only "Edit players": `out` leaves the match and `inId` takes their spot.
+  // `from` is the match `inId` is in now -- this match (switch places), another
+  // match (trade places) or null (a waiting player). Rules: worker/lib/editMatch.ts.
+  swapPlayer: (matchId: number, out: number, inId: number, from: number | null) =>
+    request<{ ok: true }>(`/matches/${matchId}/swap`, {
+      method: "POST",
+      body: JSON.stringify({ out, in: inId, from }),
+    }),
   submitScore: (matchId: number, score1: number, score2: number) =>
     request<{ ok: true }>(`/matches/${matchId}`, { method: "PATCH", body: JSON.stringify({ score1, score2 }) }),
   // ratingRollback reports what happened to each registered player's rating as
