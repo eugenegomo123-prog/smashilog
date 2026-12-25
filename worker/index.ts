@@ -21,6 +21,9 @@ import { parseScore } from "./lib/score";
 import { sessionVersion } from "./lib/live";
 import { fillPreview, isPreviewReader } from "./lib/linkPreview";
 import { ACCOUNT_COLUMNS } from "./lib/accountColumns";
+import { deletePushSubscription, loadPushKeys, savePushSubscription, sendSessionAlerts } from "./lib/pushAlerts";
+import { isPushService } from "./lib/push";
+import type { AlertMatch } from "./lib/alerts";
 import { regenerateQueue } from "./lib/regenerate";
 import {
   autoQueueIsOn,
@@ -1006,12 +1009,69 @@ app.get("/api/sessions/:id/live", async (c) => {
     requireHost(c.req.raw, hostSecret(c.env)),
   ]);
   if (!session) return c.text("Not found", 404);
+
+  // Phone alerts go out from here: the host's page asks right after every change it
+  // makes, and within seconds of anyone else's. In the background, after the answer.
+  if (isHost && session.status === "active") {
+    const now = { matches: allMatches as AlertMatch[], players: sessionPlayers, courts: normalizeCourts(session.courtLabels) };
+    c.executionCtx.waitUntil(
+      sendSessionAlerts(db, sessionId, now, new URL(c.req.url).origin).catch((err) =>
+        console.error("Phone alerts failed (nothing else is affected):", err),
+      ),
+    );
+  }
   return c.json({
     version: current.version,
     session: presentSession(session, { withJoinCode: isHost }),
     players: sessionPlayers,
     matches: groupMatches(allMatches),
   });
+});
+
+// GET /api/push/key -- the key a phone needs to sign up for alerts; null while alerts
+// aren't set up (see worker/lib/pushAlerts.ts), and then the app doesn't offer them.
+app.get("/api/push/key", async (c) => {
+  const keys = await loadPushKeys(getDb(c.env.DATABASE_URL));
+  return c.json({ key: keys?.publicKey ?? null });
+});
+
+// POST /api/sessions/:id/alerts { playerId, subscription } -- this phone wants alerts for
+// this player. Like a player's own status, it isn't tied to a login (guests have none).
+app.post("/api/sessions/:id/alerts", async (c) => {
+  const sessionId = Number(c.req.param("id"));
+  if (!Number.isFinite(sessionId)) return c.text("Invalid session id", 400);
+  const db = getDb(c.env.DATABASE_URL);
+  const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
+  if (!session || !(await canSeeSession(c.req.raw, c.env, session))) return c.text("Not found", 404);
+  const body = await c.req.json().catch(() => ({}));
+  const playerId = Number(body.playerId);
+  const endpoint = String(body.subscription?.endpoint ?? "");
+  const p256dh = String(body.subscription?.keys?.p256dh ?? "");
+  const auth = String(body.subscription?.keys?.auth ?? "");
+  // A P-256 public key is 65 bytes (87 characters) and the secret 16 bytes (22).
+  if (!isPushService(endpoint) || endpoint.length > 1000 || !/^[\w-]{87}=?$/.test(p256dh) || !/^[\w-]{22}(==)?$/.test(auth)) {
+    return c.json({ error: "This browser can't receive alerts." }, 400);
+  }
+  const [sessionPlayers, allMatches] = await Promise.all([
+    db.select({ id: players.id, name: players.name }).from(players).where(eq(players.sessionId, sessionId)),
+    db.select().from(matches).where(eq(matches.sessionId, sessionId)),
+  ]);
+  if (!sessionPlayers.some((p) => p.id === playerId)) return c.json({ error: "Unknown player" }, 400);
+  await savePushSubscription(
+    db,
+    playerId,
+    { endpoint, p256dh, auth },
+    { matches: allMatches as AlertMatch[], players: sessionPlayers, courts: normalizeCourts(session.courtLabels) },
+  );
+  return c.json({ ok: true });
+});
+
+// POST /api/push/off { endpoint } -- this phone turned alerts off. Only the phone itself
+// knows its address.
+app.post("/api/push/off", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  if (typeof body.endpoint === "string") await deletePushSubscription(getDb(c.env.DATABASE_URL), body.endpoint);
+  return c.json({ ok: true });
 });
 
 // The four lists every session page works with.

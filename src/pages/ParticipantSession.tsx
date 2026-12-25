@@ -29,6 +29,8 @@ import { Segmented } from "../ui/Segmented";
 import { ConnectionNotice } from "../ui/ConnectionNotice";
 import { tryAction } from "../ui/tryAction";
 import { useLiveSession } from "../ui/useLiveSession";
+import { usePhoneAlerts, type PhoneAlerts } from "../ui/usePhoneAlerts";
+import { AlertsCard, AlertsNudge } from "../ui/PhoneAlerts";
 import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt } from "../ui/CourtParts";
 import {
@@ -346,6 +348,14 @@ export default function ParticipantSession() {
   const me = myId ? players.find((p) => p.id === myId) : undefined;
   const topRankedIds = computeTopRankedIds(players);
 
+  // "You're up" alerts on this phone, for this player.
+  const alerts = usePhoneAlerts({
+    sessionId,
+    playerId: me?.id ?? null,
+    active: session?.status === "active",
+    isPrivate: session?.isPrivate ?? false,
+  });
+
   if (!session) {
     return (
       <>
@@ -436,6 +446,7 @@ export default function ParticipantSession() {
                 autoQueue={session.autoQueue}
               />
             )}
+            <AlertsNudge alerts={alerts} onHow={() => setTab("me")} />
             <StatStrip
               players={players.filter((p) => p.approved).length}
               waiting={eligiblePoolFor(players, matchData.ongoing, matchData.queued).length}
@@ -467,6 +478,7 @@ export default function ParticipantSession() {
       )}
       {tab === "me" && me && (
         <MeTab
+          alerts={alerts}
           player={me}
           players={players}
           onChanged={load}
@@ -847,11 +859,13 @@ const STATUS_HINT: Record<Player["status"], string> = {
 };
 
 function MeTab({
+  alerts,
   player,
   players,
   onChanged,
   onSwitchName,
 }: {
+  alerts: PhoneAlerts;
   player: Player;
   players: Player[];
   onChanged: () => void;
@@ -920,6 +934,7 @@ function MeTab({
           </div>
         )}
       </div>
+      <AlertsCard alerts={alerts} />
       <div className="card">
         <label>My level</label>
         {/* Read-only once joined -- set from what was requested at join time

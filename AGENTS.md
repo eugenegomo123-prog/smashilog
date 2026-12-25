@@ -99,8 +99,7 @@ here, update this file in the same change.
   refused there, `my-player` returns null, and signed-in players get the guest join screen (with a note that it
   won't count towards their account) — so private sessions never touch accounts, ratings or account history.
   Only the host ever receives `joinCode`; everyone else gets `isPrivate: true` and `joinCode: null`
-  (`presentSession`). The choice is made at creation and can't be changed later. Note the link (with its code)
-  is sent to the third-party QR image service like any join link.
+  (`presentSession`). The choice is made at creation and can't be changed later.
 - **Players who have played can't be removed** (`DELETE /api/players/:id` answers 400): matches store only player ids,
   so History would show "?" for them. The roster offers Inactive instead. Removing someone who hasn't played also
   deletes the waiting / suggested matches they were in.
@@ -211,6 +210,30 @@ would start. Planned matches carry `matches.auto = true` and an "Auto" tag in th
 - `players.gamesBaseline` (a head start for late arrivals) is read by the planner but **nothing ever sets it** — it
   is always 0. Simulated sessions showed that counting latecomers from zero already keeps them level with
   everyone, while a group-average baseline under-served them. Don't wire it up without re-running that check.
+
+## Phone alerts ("You're up on Court 2")
+
+Players can turn on alerts that arrive with the app closed or the phone locked (Web Push, no library or outside
+service of our own). On screen: a one-line hint on the player's Home (`AlertsNudge`) and a switch on the Me tab
+(`AlertsCard`), both in `src/ui/PhoneAlerts.tsx`, driven by `usePhoneAlerts`.
+
+- **What and when:** `alertFor` (`worker/lib/alerts.ts`, pure) — "You're up on <court>" when their match is on a court,
+  "You're next" when it is first in the queue. Open slots are never named. `sendSessionAlerts`
+  (`worker/lib/pushAlerts.ts`) runs in the background of the **host's** `/live` request whenever that request found a
+  change: the host's page asks right after each change it makes, already has the data, and a separate request has its
+  own budget of 50 outside calls. So alerts need the host's page to be open somewhere, which it is during a session.
+- **Once each:** `push_subscriptions.last_alert` holds the last thing announced to that phone; a single `UPDATE …
+  RETURNING` claims the new ones, so two host devices never send the same alert twice.
+- **Off until the tables exist:** without `push_keys` / `push_subscriptions` in the database, `GET /api/push/key` answers
+  null and the app doesn't offer alerts. No secret to set: the app makes its own key pair and keeps it in `push_keys`.
+  Don't delete that row — every phone would have to turn alerts on again.
+- **One phone follows one player.** Opening another session with alerts on moves it to that session's player.
+- **iPhone / iPad:** Apple only allows this for sites added to the Home Screen (iOS 16.4+), so Safari shows the steps
+  instead of the switch. Not offered there for private sessions: the Home Screen app doesn't have the link's code.
+- `worker/lib/push.ts` does the encryption (RFC 8291) and signing (VAPID) with Web Crypto and only ever calls the
+  browsers' own push services (`isPushService`) — the address comes from the phone, so keep that check.
+- `public/sw.js` only shows alerts. **It must not cache pages or files**: a service worker that does can leave
+  phones stuck on an old version of the site.
 
 ## Match styles
 
@@ -374,16 +397,22 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   tablet and desktop rules from 768 px up, touch targets of 44–48 px, and `prefers-reduced-motion` honoured. Level
   mascots are the egg-to-chicken emoji (`LEVEL_ICON`: E egg, D hatchling, C chick, B chicken, A roast); controls,
   tabs and arrows use `Icon`, not emoji. The Home screen's mascot logo is `src/assets/logo.webp` (transparent
-  background, sized by `.home-logo` from the screen's height so Home never needs to scroll on a phone). The join and
-  registration QR images come from the third-party `api.qrserver.com` (the URL being encoded is sent to it).
+  background, sized by `.home-logo` from the screen's height so Home never needs to scroll on a phone). The app icon,
+  browser icon, notification badge and link-preview picture in `public/` are made from the same mascot.
+- **QR codes** are drawn by the app itself (`src/qr.ts`, `src/ui/QrCode.tsx`); no link or sign-up code leaves the browser.
+- **Link previews:** `/` and `/join/*` go through the Worker first (`run_worker_first` in `wrangler.jsonc`). For chat apps'
+  preview readers only, `worker/lib/linkPreview.ts` fills the `og:` tags of `index.html` with the picture's full address
+  and the session's name — never a private session's.
 
 ## Testing and checking your work
 
 - There is **no test runner installed** (no `npm test`). `worker/lib/rating.test.ts`, `matchmaking.test.ts`,
-  `autoqueue.test.ts`, `editMatch.test.ts` and `score.test.ts` are written against vitest-style `describe` / `it` / `expect` and are excluded from the
+  `autoqueue.test.ts`, `editMatch.test.ts`, `score.test.ts`, `alerts.test.ts`, `push.test.ts` and `linkPreview.test.ts` are written against vitest-style `describe` / `it` / `expect` and are excluded from the
   Worker type-check. They call the pure functions with fixed inputs and clocks, so they run as-is once a runner is
   added — or, where installing isn't possible, with a tiny stand-in that provides those three functions. If you add
   vitest, update `package-lock.json` too (see above).
+- Two tests in `rating.test.ts` fail and have for a while: they expect older rating constants (a layoff reaching the
+  maximum uncertainty, and a margin bonus above its cap). Nobody has decided whether the test or the constant is right.
 - Before pushing, run `npm run build`, or at least `tsc -b` and `npm run typecheck:worker`. The Cloudflare build on
   a pushed branch is the same check.
 - Anything that changes who plays whom (`autoqueue.ts`, `queue.ts`, the assign / custom / reorder routes) deserves
@@ -397,8 +426,8 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   revisit before using this for anything with stakes.
 - **No in-app QR scanner.** Joining a session is by URL (`/join/:id`) and registering is by a QR code the host shows;
   players scan them with the phone's camera.
-- **Alerts are in-app only:** a popup plus `navigator.vibrate` while the page is open. Real push (phone locked, app
-  closed) would need a service worker and a push provider.
+- **Phone alerts depend on the host's page being open** (see "Phone alerts"). With the app open, players also get the
+  in-app popup and a vibration.
 - **No realtime sync:** devices check every 4–5 seconds, which is plenty for courtside use. Swap in Postgres
   LISTEN/NOTIFY or a realtime provider if that changes.
 - **An old score correction doesn't move ranks** once one of its players has played a newer rated match (see

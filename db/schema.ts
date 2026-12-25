@@ -201,3 +201,28 @@ export const ratingHistory = pgTable("rating_history", {
   index("rating_history_account_id_idx").on(t.accountId),
   index("rating_history_match_id_idx").on(t.matchId),
 ]);
+
+// Phone alerts ("You're up on Court 2") -- worker/lib/pushAlerts.ts. Unlike a new column,
+// these tables may be missing: the alerts then stay switched off and nothing else notices.
+//
+// The app's own key pair for sending alerts: one row, made by the app itself. Phones sign
+// up with this exact key, so deleting it makes everyone turn alerts on again.
+export const pushKeys = pgTable("push_keys", {
+  id: integer().primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+});
+
+// One row per phone (browser) with alerts on: its push address and the player it follows.
+// Removing the player or the session removes it too (cascade).
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  endpoint: text().primaryKey(),
+  p256dh: text().notNull(),
+  auth: text().notNull(),
+  playerId: integer("player_id").notNull().references(() => players.id, { onDelete: "cascade" }),
+  // The last thing announced to this phone ("court:123"), so nothing is announced twice.
+  lastAlert: text("last_alert"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("push_subscriptions_player_id_idx").on(t.playerId),
+]);

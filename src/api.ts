@@ -604,6 +604,15 @@ export const api = {
       clearTimeout(timer);
     }
   },
+  // Phone alerts -- see src/ui/usePhoneAlerts.ts. key is null while they aren't set up.
+  getPushKey: () => request<{ key: string | null }>("/push/key"),
+  saveAlerts: (sessionId: number, playerId: number, subscription: PushSubscription) =>
+    request<{ ok: true }>(`/sessions/${sessionId}/alerts`, {
+      method: "POST",
+      body: JSON.stringify({ playerId, subscription: subscription.toJSON() }),
+    }),
+  forgetAlerts: (endpoint: string) =>
+    request<{ ok: true }>("/push/off", { method: "POST", body: JSON.stringify({ endpoint }) }),
   getMatches: (sessionId: number) =>
     request<{ ongoing: Match[]; history: Match[]; suggested: Match[]; queued: Match[] }>(
       `/sessions/${sessionId}/matches`,

@@ -3391,3 +3391,50 @@ button.queue-open-row:focus-visible {
   margin: 8px auto;
   border-radius: 12px;
 }
+
+/* Phone alerts (src/ui/PhoneAlerts.tsx): the line on Home and the steps on the Me tab. */
+.card.alerts-nudge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 6px 12px 14px;
+  font-size: 15px;
+}
+
+.alerts-bell {
+  flex: none;
+  color: var(--accent);
+}
+
+.alerts-nudge-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.alerts-nudge .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.alerts-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.alerts-steps {
+  margin: 10px 0 0;
+  padding-left: 22px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.alerts-steps li + li {
+  margin-top: 4px;
+}
