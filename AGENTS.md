@@ -27,9 +27,18 @@ here, update this file in the same change.
 ## Architecture
 
 - **Frontend** (`src/`): React 18 + Vite SPA, routed with `react-router-dom` (routes in `src/App.tsx`). No global
-  state library — each page fetches what it needs through `src/api.ts` and polls: the host session page every 5 s,
-  the participant session page every 4 s. There is no websocket/realtime layer; if real realtime becomes a
-  requirement, replace that polling in `HostSession.tsx` / `ParticipantSession.tsx`.
+  state library — each page fetches what it needs through `src/api.ts`. The two session pages stay up to date with
+  `useLiveSession` (`src/ui/useLiveSession.ts`): every 5 s (host) / 4 s (players), once a minute for a finished
+  session, **not at all while the page is hidden**, plus once right away after a change or when the page is looked at
+  again. There is no websocket/realtime layer; if that becomes a requirement, replace the inside of that hook.
+- **Staying inside the free plans** (Cloudflare: 100,000 requests a day, 50 outside calls per request; Neon: 5 GB of
+  data out a month). A check is one request, `GET /api/sessions/:id/live?since=<version>`: `sessionVersion`
+  (`worker/lib/live.ts`) has the database fingerprint the session, its players and its matches, and when nothing
+  changed the answer is `{ unchanged: true }` (18 bytes, one query) instead of the 10–20 KB of everything. **Anything
+  new that the session pages show from another table must be added to that fingerprint**, or phones won't notice it
+  changing. Also: never query once per row in a loop (History used to, and broke past ~48 sessions), filter in the
+  `where`, and select accounts with `ACCOUNT_COLUMNS` (`worker/lib/accountColumns.ts`) — a plain
+  `select().from(accounts)` drags every profile picture out of the database.
 - **Backend** (`worker/index.ts`): one Cloudflare Worker routed with Hono. Every `/api/*` route lives in that one
   file; anything else goes to the static-assets binding (single-page-app fallback, see `wrangler.jsonc`). All
   matchmaking, queueing and stat calculation happens server-side — the client sends scores, names, status/level
@@ -260,6 +269,7 @@ is exactly the old behaviour (checked: 300 simulated sessions gave identical mat
 - `rating.ts` / `ratingIntegration.ts` — the rating engine (pure) and its database glue.
 - `accountStats.ts` — cross-session numbers for an account: overall stats, partner and head-to-head stats, all-time
   and monthly ranking (months are Philippine time, UTC+8 — `clubMonthStart`), session history and per-session detail.
+- `live.ts`, `accountColumns.ts` — see "Staying inside the free plans" above.
 - `bestieRival.ts` — pure Bestie / Rival picks (3+ games; Bestie 50%+ together, Rival under 50% against), used
   by the browser and by the public profile route.
 
@@ -296,10 +306,13 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
 - A profile picture is a `data:` URL on the **account**, set once in the Account tab (`src/imageUpload.ts` shrinks
   it first). It is deliberately left out of the bulk roster list that every device polls; `<img>` tags use
   `GET /api/players/:id/picture` or `/api/accounts/:id/picture` with `pictureUpdatedAt` as a cache-buster
-  (`playerPictureUrl` / `accountPictureUrl` in `src/api.ts`). **With no picture, every avatar shows the name's
+  (`playerPictureUrl` / `accountPictureUrl` in `src/api.ts`; always the account address, so a phone keeps a photo it
+  already has from one session to the next). **With no picture, every avatar shows the name's
   initials** (`initialsOf` in `src/initials.ts`) on the `.avatar` circle — `AccountAvatar`, the session `Avatar` in
   `ParticipantSession.tsx`, `RankAvatar` (both Ranking tabs) and the shared results image (`shareImage.ts`). Level
   icons are only used as level markers (roster, queue names, the "My level" row), never as a stand-in picture.
+- Lookups by session, account and match have indexes (declared at the end of each table in `db/schema.ts`). The code
+  works without them, only slower, so index changes don't have the "column first" ordering problem.
 - Usernames can change once every 30 days (`accounts.usernameChangedAt`).
 - `sessions.joinCode` is nullable text: set only for a private session (see "Private sessions" above).
 - `sessions.matchStyle` is text, `NOT NULL DEFAULT 'level'`; read it through `normalizeMatchStyle` (server) or
@@ -382,7 +395,7 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   players scan them with the phone's camera.
 - **Alerts are in-app only:** a popup plus `navigator.vibrate` while the page is open. Real push (phone locked, app
   closed) would need a service worker and a push provider.
-- **No realtime sync:** devices poll every 4–5 seconds, which is plenty for courtside use. Swap in Postgres
+- **No realtime sync:** devices check every 4–5 seconds, which is plenty for courtside use. Swap in Postgres
   LISTEN/NOTIFY or a realtime provider if that changes.
 - **An old score correction doesn't move ranks** once one of its players has played a newer rated match (see
   Ratings); the session stats are always corrected.

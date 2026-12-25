@@ -12,9 +12,10 @@
 //
 // rollbackMatchRating is the delete-time counterpart, called from worker/
 // index.ts's DELETE /api/matches/:id.
-import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, ne } from "drizzle-orm";
 import type { Db } from "../../db";
 import { accounts, matches, players, ratingHistory } from "../../db/schema";
+import { ACCOUNT_COLUMNS } from "./accountColumns";
 import {
   rateMatch,
   mmrToTier,
@@ -51,19 +52,18 @@ export async function rateCompletedMatch(
 
   const accountIds = rows.filter((p) => p.accountId != null).map((p) => p.accountId as number);
   const accountRows = accountIds.length
-    ? await db.select().from(accounts).where(inArray(accounts.id, accountIds))
+    ? await db.select(ACCOUNT_COLUMNS).from(accounts).where(inArray(accounts.id, accountIds))
     : [];
   const accountById = new Map(accountRows.map((a) => [a.id, a]));
 
   // Recent completed matches across ALL sessions, for the anti-farming repeat
-  // check -- a small club app's whole match history is cheap to scan; no
-  // per-session scoping here since the same two accounts could "farm" each
+  // check. No per-session scoping here since the same two accounts could "farm" each
   // other across different sessions too.
   const cutoff = new Date(now.getTime() - RECENT_WINDOW_DAYS * MS_PER_DAY);
-  const allCompleted = await db.select().from(matches).where(eq(matches.status, "completed"));
-  const recentCompleted = allCompleted.filter(
-    (m) => m.id !== matchId && m.endedAt && new Date(m.endedAt as unknown as string) >= cutoff,
-  );
+  const recentCompleted = await db
+    .select({ team1: matches.team1, team2: matches.team2 })
+    .from(matches)
+    .where(and(eq(matches.status, "completed"), gte(matches.endedAt, cutoff), ne(matches.id, matchId)));
 
   const recentPlayerIds = new Set<number>();
   for (const m of recentCompleted) {
@@ -71,7 +71,10 @@ export async function rateCompletedMatch(
     for (const pid of m.team2 as number[]) recentPlayerIds.add(pid);
   }
   const recentPlayerRows = recentPlayerIds.size
-    ? await db.select().from(players).where(inArray(players.id, [...recentPlayerIds]))
+    ? await db
+        .select({ id: players.id, accountId: players.accountId })
+        .from(players)
+        .where(inArray(players.id, [...recentPlayerIds]))
     : [];
   const accountIdByPlayerId = new Map(
     recentPlayerRows.filter((p) => p.accountId != null).map((p) => [p.id, p.accountId as number]),

@@ -109,7 +109,11 @@ export interface Player {
 // (ParticipantSession.tsx's Avatar does this). The ?v= query string changes
 // exactly when the photo does, so the browser can cache each version of it
 // forever instead of re-fetching on every poll.
+//
+// Addressed by account rather than by session player, so a phone that has the photo
+// from last week's session doesn't download it again this week.
 export function playerPictureUrl(player: Player): string {
+  if (player.accountId != null) return accountPictureUrl(player.accountId, player.pictureUpdatedAt);
   const base = `/api/players/${player.id}/picture`;
   return player.pictureUpdatedAt ? `${base}?v=${encodeURIComponent(player.pictureUpdatedAt)}` : base;
 }
@@ -149,6 +153,15 @@ export interface Match {
   // True for a match the Auto queue planned by itself; false for one the host
   // picked or built by hand.
   auto: boolean;
+}
+
+// What GET /sessions/:id/live sends: a session page's whole data plus the version to
+// ask for changes since.
+export interface LiveSession {
+  version: string;
+  session: Session;
+  players: Player[];
+  matches: { ongoing: Match[]; history: Match[]; suggested: Match[]; queued: Match[] };
 }
 
 // The court name to actually display for a match: resolves via the session's
@@ -574,6 +587,23 @@ export const api = {
       body: JSON.stringify({ newPassword }),
     }),
 
+  // Everything a session page shows, in one request. `since` is the version the page
+  // already has; when nothing changed the answer is only { unchanged: true }. Used
+  // through src/ui/useLiveSession.ts.
+  // Gives up after 12 seconds: on a bad signal a request can hang for minutes, and
+  // the page only sends the next check once this one is finished.
+  getLive: async (id: number, since?: string) => {
+    const giveUp = new AbortController();
+    const timer = setTimeout(() => giveUp.abort(), 12_000);
+    try {
+      return await request<LiveSession | { unchanged: true }>(
+        `/sessions/${id}/live${since ? `?since=${encodeURIComponent(since)}` : ""}`,
+        { signal: giveUp.signal },
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  },
   getMatches: (sessionId: number) =>
     request<{ ongoing: Match[]; history: Match[]; suggested: Match[]; queued: Match[] }>(
       `/sessions/${sessionId}/matches`,

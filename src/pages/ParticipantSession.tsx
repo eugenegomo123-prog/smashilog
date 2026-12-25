@@ -10,6 +10,7 @@ import {
   MATCH_STYLE_INFO,
   playerPictureUrl,
   styleOf,
+  type LiveSession,
   type Match,
   type Player,
   type Session,
@@ -27,6 +28,7 @@ import { StatStrip } from "../ui/StatTiles";
 import { Segmented } from "../ui/Segmented";
 import { ConnectionNotice } from "../ui/ConnectionNotice";
 import { tryAction } from "../ui/tryAction";
+import { useLiveSession } from "../ui/useLiveSession";
 import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt } from "../ui/CourtParts";
 import {
@@ -215,14 +217,9 @@ export default function ParticipantSession() {
   // A logged-in account player's id never lands in localStorage (see
   // ParticipantJoin.tsx -- the account join flow just navigates straight
   // here), so for them myId starts out null and is only filled in once the
-  // effect below resolves. The polling effect further down is set up once on
-  // mount ([sessionId] only, so its 4-second setInterval keeps calling the
-  // very first `load` closure for the whole session) and checkStatusChange
-  // needs today's myId every time it fires, not whatever myId happened to be
-  // at that one moment -- so it reads this ref instead of the plain state
-  // variable, which a stale closure would otherwise freeze at its initial
-  // (often still-null, for an account player) value for the rest of the
-  // session.
+  // effect below resolves. The ref holds the same value for showLive and
+  // checkStatusChange, which can change it (forget a removed player) and need
+  // the new value straight away rather than after the next redraw.
   const myIdRef = useRef<number | null>(myId);
   useEffect(() => {
     myIdRef.current = myId;
@@ -273,25 +270,11 @@ export default function ParticipantSession() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [isEnded]);
 
-  useEffect(() => {
-    load();
-    const interval = setInterval(load, 4000);
-    return () => clearInterval(interval);
-  }, [sessionId]);
-
-  useEffect(() => {
-    if (isEnded && (tab === "home" || tab === "queue" || tab === "me")) setTab("ranking");
-  }, [isEnded]);
-
-  async function load() {
-    let s: Session, p: Player[], m: typeof matchData;
-    try {
-      [s, p, m] = await Promise.all([
-        api.getSession(sessionId),
-        api.listPlayers(sessionId),
-        api.getMatches(sessionId),
-      ]);
-    } catch (err) {
+  // Checks for changes every 4 seconds (once a minute for a finished session).
+  const load = useLiveSession(sessionId, {
+    everyMs: isEnded ? 60_000 : 4000,
+    onUpdate: showLive,
+    onError: (err) => {
       // The session was deleted since this browser last opened it: forget the
       // name saved for it and go back to the list, rather than sitting on a
       // loading screen forever.
@@ -301,10 +284,16 @@ export default function ParticipantSession() {
         return;
       }
       // No signal, or the server hiccuped: keep what's on screen and try again
-      // at the next refresh.
+      // at the next check.
       setOffline(true);
-      return;
-    }
+    },
+  });
+
+  useEffect(() => {
+    if (isEnded && (tab === "home" || tab === "queue" || tab === "me")) setTab("ranking");
+  }, [isEnded]);
+
+  function showLive({ session: s, players: p, matches: m }: LiveSession) {
     setOffline(false);
     // A guest's name is remembered in this browser (see ParticipantJoin.tsx).
     // If that player is gone from the session -- the host removed or rejected

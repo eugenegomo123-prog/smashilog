@@ -7,6 +7,7 @@ import {
   jsonb,
   real,
   serial,
+  index,
 } from "drizzle-orm/pg-core";
 
 // A registered player's persistent login. Separate from the single shared host
@@ -133,7 +134,12 @@ export const players = pgTable("players", {
   // picture itself lives on the account, not here.
   accountId: integer("account_id").references(() => accounts.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  // So "everyone in this session" and "every session of this account" are looked up
+  // directly instead of reading the whole table each time.
+  index("players_session_id_idx").on(t.sessionId),
+  index("players_account_id_idx").on(t.accountId),
+]);
 
 export const matches = pgTable("matches", {
   id: serial().primaryKey(),
@@ -167,7 +173,10 @@ export const matches = pgTable("matches", {
   // Left as it is if the host switches Auto off, so the planned matches simply stay
   // in the queue like any other.
   auto: boolean("auto").notNull().default(false),
-});
+}, (t) => [
+  index("matches_session_id_idx").on(t.sessionId),
+  index("matches_ended_at_idx").on(t.endedAt),
+]);
 
 // One row per account per rated match -- an audit trail for the rating engine
 // (worker/lib/rating.ts via worker/lib/ratingIntegration.ts), and the raw data
@@ -188,4 +197,7 @@ export const ratingHistory = pgTable("rating_history", {
   seasonPointsChange: integer("season_points_change").notNull(),
   won: boolean().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  index("rating_history_account_id_idx").on(t.accountId),
+  index("rating_history_match_id_idx").on(t.matchId),
+]);

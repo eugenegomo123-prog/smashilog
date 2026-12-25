@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { getDb } from "../db";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { getDb, type Db } from "../db";
 import { accounts, matches, players, ratingHistory, sessions } from "../db/schema";
 import { createHostToken, requireHost } from "./lib/auth";
 import { createPlayerToken, createRegistrationToken, requirePlayer, verifyRegistrationToken } from "./lib/playerAuth";
@@ -18,6 +18,8 @@ import { pickBestie, pickRival, slimRecord } from "./lib/bestieRival";
 import { normalizeMatchStyle } from "./lib/matchmaking";
 import { planPlayerSwap } from "./lib/editMatch";
 import { parseScore } from "./lib/score";
+import { sessionVersion } from "./lib/live";
+import { ACCOUNT_COLUMNS } from "./lib/accountColumns";
 import { regenerateQueue } from "./lib/regenerate";
 import {
   autoQueueIsOn,
@@ -184,7 +186,7 @@ app.post("/api/register", async (c) => {
     return c.json({ error: "Password must be at least 6 characters" }, 400);
   }
 
-  const [existing] = await db.select().from(accounts).where(eq(accounts.username, username));
+  const [existing] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.username, username));
   if (existing) {
     return c.json({ error: "That username is already taken" }, 400);
   }
@@ -209,7 +211,7 @@ app.post("/api/login", async (c) => {
   const username = String(body.username || "").trim();
   const password = String(body.password || "");
 
-  const [account] = await db.select().from(accounts).where(eq(accounts.username, username));
+  const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.username, username));
   if (!account || !(await verifyPassword(password, account.passwordHash, account.passwordSalt))) {
     return c.json({ error: "Incorrect username or password" }, 401);
   }
@@ -225,7 +227,7 @@ app.get("/api/me", async (c) => {
   const accountId = secret ? await requirePlayer(c.req.raw, secret) : null;
   if (!accountId) return c.text("Unauthorized", 401);
   const db = getDb(c.env.DATABASE_URL);
-  const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+  const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.id, accountId));
   if (!account) return c.text("Not found", 404);
 
   const myRows = await db.select().from(players).where(eq(players.accountId, accountId));
@@ -273,7 +275,7 @@ app.patch("/api/me/level", async (c) => {
     .update(accounts)
     .set({ level: body.level })
     .where(eq(accounts.id, accountId))
-    .returning();
+    .returning({ level: accounts.level });
   if (!updated) return c.text("Not found", 404);
   return c.json({ level: updated.level });
 });
@@ -312,7 +314,11 @@ app.patch("/api/me/picture", async (c) => {
   }
 
   const db = getDb(c.env.DATABASE_URL);
-  const [updated] = await db.update(accounts).set(updates).where(eq(accounts.id, accountId)).returning();
+  const [updated] = await db
+    .update(accounts)
+    .set(updates)
+    .where(eq(accounts.id, accountId))
+    .returning({ id: accounts.id });
   if (!updated) return c.text("Not found", 404);
   return c.json({ ok: true });
 });
@@ -393,20 +399,19 @@ app.get("/api/me/joinable-sessions", async (c) => {
   const myRows = await db.select().from(players).where(eq(players.accountId, accountId));
   const myBySession = new Map(myRows.map((p) => [p.sessionId, p]));
 
-  const result = [];
-  for (const s of activeSessions) {
-    const sessionPlayers = await db.select().from(players).where(eq(players.sessionId, s.id));
-    const approvedCount = sessionPlayers.filter((p) => p.approved).length;
-    const mine = myBySession.get(s.id);
-    result.push({
-      id: s.id,
-      name: s.name,
-      playerCount: approvedCount,
-      alreadyJoined: !!mine,
-      approved: mine?.approved ?? false,
-    });
-  }
-  return c.json(result);
+  const counts = await approvedPlayerCounts(db);
+  return c.json(
+    activeSessions.map((s) => {
+      const mine = myBySession.get(s.id);
+      return {
+        id: s.id,
+        name: s.name,
+        playerCount: counts.get(s.id) ?? 0,
+        alreadyJoined: !!mine,
+        approved: mine?.approved ?? false,
+      };
+    }),
+  );
 });
 
 // GET /api/me/rating -- this account's visible tier/rank info. Raw MMR and
@@ -417,7 +422,7 @@ app.get("/api/me/rating", async (c) => {
   const accountId = secret ? await requirePlayer(c.req.raw, secret) : null;
   if (!accountId) return c.text("Unauthorized", 401);
   const db = getDb(c.env.DATABASE_URL);
-  const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+  const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.id, accountId));
   if (!account) return c.text("Not found", 404);
   return c.json(publicRatingView(account));
 });
@@ -452,7 +457,7 @@ app.get("/api/accounts/:id/profile", async (c) => {
   const accountId = Number(c.req.param("id"));
   if (!Number.isFinite(accountId)) return c.text("Invalid account id", 400);
   const db = getDb(c.env.DATABASE_URL);
-  const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+  const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.id, accountId));
   if (!account) return c.text("Not found", 404);
   const [stats, partnerStats] = await Promise.all([
     computeOverallStats(db, accountId),
@@ -482,7 +487,7 @@ app.post("/api/me/change-password", async (c) => {
   const newPassword = String(body.newPassword || "");
   if (newPassword.length < 6) return c.json({ error: "New password must be at least 6 characters" }, 400);
 
-  const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+  const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.id, accountId));
   if (!account || !(await verifyPassword(currentPassword, account.passwordHash, account.passwordSalt))) {
     return c.json({ error: "Current password is incorrect" }, 401);
   }
@@ -526,7 +531,7 @@ app.post("/api/me/change-username", async (c) => {
     return c.json({ error: "Username must be 3-30 characters" }, 400);
   }
 
-  const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+  const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.id, accountId));
   if (!account || !(await verifyPassword(currentPassword, account.passwordHash, account.passwordSalt))) {
     return c.json({ error: "Current password is incorrect" }, 401);
   }
@@ -583,7 +588,7 @@ app.post("/api/me/delete-account", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const password = String(body.password || "");
 
-  const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+  const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.id, accountId));
   if (!account || !(await verifyPassword(password, account.passwordHash, account.passwordSalt))) {
     return c.json({ error: "Incorrect password" }, 401);
   }
@@ -606,6 +611,17 @@ app.post("/api/host/registration-token", async (c) => {
   return c.json({ token, expiresAt });
 });
 
+// How many approved players each session has: one small query for all of them at once
+// rather than one per session.
+async function approvedPlayerCounts(db: Db): Promise<Map<number, number>> {
+  const rows = await db
+    .select({ sessionId: players.sessionId, players: count() })
+    .from(players)
+    .where(eq(players.approved, true))
+    .groupBy(players.sessionId);
+  return new Map(rows.map((r) => [r.sessionId, r.players]));
+}
+
 // GET/POST /api/sessions
 app.get("/api/sessions", async (c) => {
   const db = getDb(c.env.DATABASE_URL);
@@ -615,14 +631,8 @@ app.get("/api/sessions", async (c) => {
     (s) => isHost || s.joinCode == null,
   );
   // How many approved players each session has, for the session lists ("Dec 3
-  // · 14 players"). One small query for every session at once (just the
-  // session id of each approved player) rather than one query per session.
-  const approvedRows = await db
-    .select({ sessionId: players.sessionId })
-    .from(players)
-    .where(eq(players.approved, true));
-  const counts = new Map<number, number>();
-  for (const row of approvedRows) counts.set(row.sessionId, (counts.get(row.sessionId) ?? 0) + 1);
+  // · 14 players").
+  const counts = await approvedPlayerCounts(db);
   return c.json(all.map((s) => ({ ...presentSession(s, { withJoinCode: isHost }), playerCount: counts.get(s.id) ?? 0 })));
 });
 
@@ -814,13 +824,16 @@ app.get("/api/sessions/:id/players", async (c) => {
   const db = getDb(c.env.DATABASE_URL);
   const [session] = await db.select({ joinCode: sessions.joinCode }).from(sessions).where(eq(sessions.id, sessionId));
   if (session && !(await canSeeSession(c.req.raw, c.env, session))) return c.text("Not found", 404);
-  const list = await db
+  return c.json(await listSessionPlayers(db, sessionId));
+});
+
+function listSessionPlayers(db: Db, sessionId: number) {
+  return db
     .select(PLAYER_LIST_COLUMNS)
     .from(players)
     .leftJoin(accounts, eq(players.accountId, accounts.id))
     .where(eq(players.sessionId, sessionId));
-  return c.json(list);
-});
+}
 
 // Shared by both picture routes below -- decodes a stored "data:mime;base64,..."
 // URL into a real image Response, 404ing on anything missing or malformed.
@@ -904,7 +917,7 @@ app.post("/api/sessions/:id/players", async (c) => {
       .where(and(eq(players.sessionId, sessionId), eq(players.accountId, accountId)));
     if (existingRow) return c.json(existingRow, 200);
 
-    const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [account] = await db.select(ACCOUNT_COLUMNS).from(accounts).where(eq(accounts.id, accountId));
     if (!account) return c.json({ error: "Account not found" }, 404);
 
     // Use the account's own level setting rather than anything posted in the
@@ -969,6 +982,50 @@ app.get("/api/sessions/:id/my-player", async (c) => {
   return c.json({ player: player ?? null });
 });
 
+// GET /api/sessions/:id/live?since=<version> -- everything a session page shows
+// (session, players, matches) in one request. Each answer carries a `version`; the
+// page sends it back as `since`, and when nothing has changed the answer is just
+// { unchanged: true } after a single tiny query (see worker/lib/live.ts). The three
+// separate routes below/above still exist for the other pages.
+app.get("/api/sessions/:id/live", async (c) => {
+  const sessionId = Number(c.req.param("id"));
+  if (!Number.isFinite(sessionId)) return c.text("Invalid session id", 400);
+  c.header("Cache-Control", "no-store");
+  const db = getDb(c.env.DATABASE_URL);
+  // Read before the data on purpose: if something changes in between, the page gets
+  // the newer data with the older version, and simply asks again next time.
+  const current = await sessionVersion(db, sessionId);
+  if (!current || !(await canSeeSession(c.req.raw, c.env, current))) return c.text("Not found", 404);
+  if (c.req.query("since") === current.version) return c.json({ unchanged: true });
+
+  const [[session], sessionPlayers, allMatches, isHost] = await Promise.all([
+    db.select().from(sessions).where(eq(sessions.id, sessionId)),
+    listSessionPlayers(db, sessionId),
+    db.select().from(matches).where(eq(matches.sessionId, sessionId)),
+    requireHost(c.req.raw, hostSecret(c.env)),
+  ]);
+  if (!session) return c.text("Not found", 404);
+  return c.json({
+    version: current.version,
+    session: presentSession(session, { withJoinCode: isHost }),
+    players: sessionPlayers,
+    matches: groupMatches(allMatches),
+  });
+});
+
+// The four lists every session page works with.
+function groupMatches<T extends { status: string; queuePosition: number | null; endedAt: Date | null }>(all: T[]) {
+  const ongoing = all.filter((m) => m.status === "ongoing");
+  const suggested = all.filter((m) => m.status === "suggested");
+  const queued = all
+    .filter((m) => m.status === "queued")
+    .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+  const history = all
+    .filter((m) => m.status === "completed")
+    .sort((a, b) => new Date(b.endedAt ?? 0).getTime() - new Date(a.endedAt ?? 0).getTime());
+  return { ongoing, history, suggested, queued };
+}
+
 // GET /api/sessions/:id/matches
 app.get("/api/sessions/:id/matches", async (c) => {
   const sessionId = Number(c.req.param("id"));
@@ -978,16 +1035,7 @@ app.get("/api/sessions/:id/matches", async (c) => {
   if (session && !(await canSeeSession(c.req.raw, c.env, session))) return c.text("Not found", 404);
 
   const all = await db.select().from(matches).where(eq(matches.sessionId, sessionId));
-  const ongoing = all.filter((m) => m.status === "ongoing");
-  const suggested = all.filter((m) => m.status === "suggested");
-  const queued = all
-    .filter((m) => m.status === "queued")
-    .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
-  const history = all
-    .filter((m) => m.status === "completed")
-    .sort((a, b) => new Date(b.endedAt as unknown as string).getTime() - new Date(a.endedAt as unknown as string).getTime());
-
-  return c.json({ ongoing, history, suggested, queued });
+  return c.json(groupMatches(all));
 });
 
 // POST /api/sessions/:id/regenerate -- rebuild the suggested-matches pool. Can be

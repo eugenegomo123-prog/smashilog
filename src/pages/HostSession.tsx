@@ -37,6 +37,7 @@ import { EditPlayers, type EditContext } from "../ui/EditPlayers";
 import { Fold } from "../ui/Fold";
 import { ConnectionNotice } from "../ui/ConnectionNotice";
 import { tryAction } from "../ui/tryAction";
+import { useLiveSession } from "../ui/useLiveSession";
 import { clearScoreDraft, readScoreDraft, saveScoreDraft } from "../ui/scoreDrafts";
 import { formatDateLong, formatDateTime } from "../dates";
 // Pure, dependency-free scoring module shared with the Worker's matchmaking
@@ -349,34 +350,31 @@ export default function HostSession() {
   // The last refresh never reached the server (see ConnectionNotice).
   const [offline, setOffline] = useState(false);
 
+  const isHost = api.isHost();
   useEffect(() => {
-    if (!api.isHost()) {
-      navigate("/host");
-      return;
-    }
-    load();
-    const interval = setInterval(load, 5000);
-    return () => clearInterval(interval);
-  }, [sessionId]);
+    if (!isHost) navigate("/host");
+  }, [isHost]);
 
-  async function load() {
-    try {
-      const [s, p, m] = await Promise.all([
-        api.getSession(sessionId),
-        api.listPlayers(sessionId),
-        api.getMatches(sessionId),
-      ]);
-      setSession(s);
-      setPlayers(p);
-      setMatchData(m);
+  // Checks for changes every 5 seconds (once a minute for a finished session), and
+  // right after every change made here.
+  const load = useLiveSession(sessionId, {
+    everyMs: session?.status === "ended" ? 60_000 : 5000,
+    enabled: isHost,
+    onUpdate: (live) => {
+      setSession(live.session);
+      setPlayers(live.players);
+      setMatchData(live.matches);
       setError("");
       setOffline(false);
-    } catch (err) {
-      const unreachable = err instanceof ApiError && err.status === 0;
-      setOffline(unreachable);
-      setError(unreachable ? "" : err instanceof Error ? err.message : "Failed to load session");
-    }
-  }
+    },
+    onError: (err) => {
+      // Status 0 = never reached the server; anything that isn't an answer from it
+      // (cut off halfway, gave up waiting) counts as no connection too.
+      const answered = err instanceof ApiError && err.status !== 0;
+      setOffline(!answered);
+      setError(answered ? err.message : "");
+    },
+  });
 
   const playerById = (pid: number) => players.find((p) => p.id === pid);
   const topRankedIds = computeTopRankedIds(players);

@@ -1,6 +1,7 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lt } from "drizzle-orm";
 import type { Db } from "../../db";
 import { accounts, matches, players, sessions } from "../../db/schema";
+import { ACCOUNT_COLUMNS } from "./accountColumns";
 import { mmrToTier, rankScore } from "./rating";
 
 const LEVELS = ["A", "B", "C", "D", "E"];
@@ -238,8 +239,18 @@ export interface AccountRankEntry {
 // All-time: sum each account's already-stored per-session totals -- fast, and
 // consistent with what Overall Stats already shows.
 export async function computeAllTimeRanking(db: Db): Promise<AccountRankEntry[]> {
-  const allAccounts = await db.select().from(accounts);
-  const allPlayers = await db.select().from(players);
+  const allAccounts = await db.select(ACCOUNT_COLUMNS).from(accounts);
+  const allPlayers = await db
+    .select({
+      accountId: players.accountId,
+      gamesPlayed: players.gamesPlayed,
+      wins: players.wins,
+      losses: players.losses,
+      pointsFor: players.pointsFor,
+      pointsAgainst: players.pointsAgainst,
+    })
+    .from(players)
+    .where(isNotNull(players.accountId));
 
   const byAccount = new Map<number, AccountRankEntry>(
     allAccounts.map((a) => {
@@ -295,14 +306,20 @@ export async function computeMonthRanking(db: Db, month: string): Promise<Accoun
   const start = clubMonthStart(Number(yearStr), Number(monthStr));
   const end = clubMonthStart(Number(yearStr), Number(monthStr) + 1);
 
-  const allAccounts = await db.select().from(accounts);
-  const allPlayers = await db.select().from(players);
+  const allAccounts = await db.select(ACCOUNT_COLUMNS).from(accounts);
+  const allPlayers = await db
+    .select({ id: players.id, accountId: players.accountId })
+    .from(players)
+    .where(isNotNull(players.accountId));
   const accountById = new Map(allAccounts.map((a) => [a.id, a]));
   const accountIdByPlayerId = new Map(
     allPlayers.filter((p) => p.accountId != null).map((p) => [p.id, p.accountId as number]),
   );
 
-  const allMatches = await db.select().from(matches);
+  const monthMatches = await db
+    .select()
+    .from(matches)
+    .where(and(eq(matches.status, "completed"), gte(matches.endedAt, start), lt(matches.endedAt, end)));
   const byAccount = new Map<number, AccountRankEntry>();
 
   function entryFor(accountId: number): AccountRankEntry {
@@ -331,11 +348,7 @@ export async function computeMonthRanking(db: Db, month: string): Promise<Accoun
     return e;
   }
 
-  for (const m of allMatches) {
-    if (m.status !== "completed" || !m.endedAt) continue;
-    const endedAt = new Date(m.endedAt as unknown as string);
-    if (endedAt < start || endedAt >= end) continue;
-
+  for (const m of monthMatches) {
     const team1 = m.team1 as number[];
     const team2 = m.team2 as number[];
     const s1 = m.score1 ?? 0;
@@ -409,6 +422,15 @@ export async function computeSessionHistory(db: Db, accountId: number): Promise<
   const sessionIds = [...new Set(myRows.map((p) => p.sessionId))];
   const allSessions = await db.select().from(sessions).where(inArray(sessions.id, sessionIds));
   const sessionById = new Map(allSessions.map((s) => [s.id, s]));
+  // Everyone in all of those sessions, in one query: one query per session hit the
+  // limit on calls per request (about 50) for a player with that many sessions.
+  const everyone = await db.select().from(players).where(inArray(players.sessionId, sessionIds));
+  const playersBySession = new Map<number, typeof everyone>();
+  for (const p of everyone) {
+    const list = playersBySession.get(p.sessionId);
+    if (list) list.push(p);
+    else playersBySession.set(p.sessionId, [p]);
+  }
 
   const entries: SessionHistoryEntry[] = [];
   for (const myRow of myRows) {
@@ -418,7 +440,7 @@ export async function computeSessionHistory(db: Db, accountId: number): Promise<
     let rank = 0;
     let totalRanked = 0;
     if (myRow.playingMode !== "chill") {
-      const sessionPlayers = await db.select().from(players).where(eq(players.sessionId, myRow.sessionId));
+      const sessionPlayers = playersBySession.get(myRow.sessionId) ?? [];
       const ranked = sessionPlayers.filter((p) => p.approved && p.playingMode !== "chill").sort(sessionRankCompare);
       totalRanked = ranked.length;
       rank = ranked.findIndex((p) => p.id === myRow.id) + 1;
