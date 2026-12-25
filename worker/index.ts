@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, type Db } from "../db";
 import { accounts, matches, players, ratingHistory, sessions } from "../db/schema";
@@ -19,6 +19,7 @@ import { normalizeMatchStyle } from "./lib/matchmaking";
 import { planPlayerSwap } from "./lib/editMatch";
 import { parseScore } from "./lib/score";
 import { sessionVersion } from "./lib/live";
+import { fillPreview, isPreviewReader } from "./lib/linkPreview";
 import { ACCOUNT_COLUMNS } from "./lib/accountColumns";
 import { regenerateQueue } from "./lib/regenerate";
 import {
@@ -1465,6 +1466,36 @@ app.delete("/api/matches/:id", async (c) => {
   }
   return c.json({ ok: true, ratingRollback });
 });
+
+// GET / and /join/:id -- the addresses people share. Chat apps reading the link for its
+// preview card get the page with the card filled in (worker/lib/linkPreview.ts);
+// everybody else gets it exactly as built.
+async function sharedPage(c: Context<{ Bindings: Bindings }>) {
+  const page = await c.env.ASSETS.fetch(c.req.raw);
+  if (!isPreviewReader(c.req.header("user-agent")) || page.status !== 200) return page;
+  if (!page.headers.get("content-type")?.includes("text/html")) return page;
+
+  let sessionName: string | null = null;
+  const id = Number(c.req.param("id"));
+  if (c.req.param("id") && Number.isInteger(id)) {
+    try {
+      const [session] = await getDb(c.env.DATABASE_URL)
+        .select({ name: sessions.name, joinCode: sessions.joinCode })
+        .from(sessions)
+        .where(eq(sessions.id, id));
+      // A private session's name is only for people with its link code.
+      if (session && session.joinCode == null) sessionName = session.name;
+    } catch (err) {
+      console.error("Link preview without the session's name:", err);
+    }
+  }
+  const headers = new Headers(page.headers);
+  headers.delete("content-length");
+  headers.delete("etag");
+  return new Response(fillPreview(await page.text(), new URL(c.req.url).origin, sessionName), { headers });
+}
+app.get("/", sharedPage);
+app.get("/join/:id", sharedPage);
 
 // Anything that isn't an /api/* route: hand off to the static asset binding, which
 // also applies the SPA fallback configured in wrangler.jsonc (not_found_handling).

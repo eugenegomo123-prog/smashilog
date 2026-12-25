@@ -3382,3 +3382,12 @@ button.queue-open-row:focus-visible {
 .next-all-open {
   text-align: center;
 }
+
+/* QR codes (src/ui/QrCode.tsx). */
+.qr {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px auto;
+  border-radius: 12px;
+}

@@ -9,7 +9,11 @@
     // "directory" is intentionally omitted: the Cloudflare Vite plugin always writes
     // the client build to dist/client and fills this in automatically at build time.
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // Everything else is served straight from the built files. These go through the
+    // Worker first: the API, and the two addresses people share in chats (see the
+    // link-preview route at the end of worker/index.ts).
+    "run_worker_first": ["/api/*", "/", "/join/*"]
   },
   "observability": {
     "enabled": true

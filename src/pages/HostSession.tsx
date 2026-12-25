@@ -36,6 +36,7 @@ import { Segmented } from "../ui/Segmented";
 import { EditPlayers, type EditContext } from "../ui/EditPlayers";
 import { Fold } from "../ui/Fold";
 import { ConnectionNotice } from "../ui/ConnectionNotice";
+import { QrCode } from "../ui/QrCode";
 import { tryAction } from "../ui/tryAction";
 import { useLiveSession } from "../ui/useLiveSession";
 import { clearScoreDraft, readScoreDraft, saveScoreDraft } from "../ui/scoreDrafts";
@@ -2269,7 +2270,6 @@ function SettingsTab({
   const [copied, setCopied] = useState(false);
   // For a private session this carries the secret code (see joinLink).
   const joinUrl = joinLink(session);
-  const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(joinUrl)}`;
 
   const [regQr, setRegQr] = useState<{ url: string; expiresAt: number } | null>(null);
   const [regLoading, setRegLoading] = useState(false);
@@ -2310,13 +2310,7 @@ function SettingsTab({
             everyone joins as a guest.
           </p>
         )}
-        <img
-          src={qrSrc}
-          alt="QR code to join this session"
-          width={180}
-          height={180}
-          style={{ borderRadius: 12, margin: "8px auto", display: "block" }}
-        />
+        <QrCode value={joinUrl} label="QR code to join this session" />
         <div className="caption" style={{ wordBreak: "break-all", marginBottom: 10 }}>{joinUrl}</div>
         <button className="btn small" onClick={copyLink}>
           {copied ? "Copied!" : "Copy link"}
@@ -2334,13 +2328,7 @@ function SettingsTab({
           </p>
           {regQr ? (
             <>
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(regQr.url)}`}
-                alt="QR code for player registration"
-                width={180}
-                height={180}
-                style={{ borderRadius: 12, margin: "8px auto", display: "block" }}
-              />
+              <QrCode value={regQr.url} label="QR code for player registration" />
               <div className="caption-xs" style={{ marginBottom: 10 }}>
                 Valid until {formatDateTime(regQr.expiresAt)}
               </div>
