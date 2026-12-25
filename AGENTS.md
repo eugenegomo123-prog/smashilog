@@ -398,7 +398,9 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   mascots are the egg-to-chicken emoji (`LEVEL_ICON`: E egg, D hatchling, C chick, B chicken, A roast); controls,
   tabs and arrows use `Icon`, not emoji. The Home screen's mascot logo is `src/assets/logo.webp` (transparent
   background, sized by `.home-logo` from the screen's height so Home never needs to scroll on a phone). The app icon,
-  browser icon, notification badge and link-preview picture in `public/` are made from the same mascot.
+  browser icon, notification badge and link-preview picture in `public/` are made from the same mascot: a close-up
+  (no ring, speed lines or shuttle, which disappear at icon size) on the accent green. Phones cache icons, so raise the
+  `?v=` in `index.html`, `manifest.webmanifest` and `sw.js` when one changes.
 - **QR codes** are drawn by the app itself (`src/qr.ts`, `src/ui/QrCode.tsx`); no link or sign-up code leaves the browser.
 - **Link previews:** `/` and `/join/*` go through the Worker first (`run_worker_first` in `wrangler.jsonc`). For chat apps'
   preview readers only, `worker/lib/linkPreview.ts` fills the `og:` tags of `index.html` with the picture's full address

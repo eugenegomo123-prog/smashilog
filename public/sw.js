@@ -15,8 +15,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(alert.title || "Smashilog", {
       body: alert.body || "Check the queue.",
-      icon: "/icon-192.png",
-      badge: "/badge.png",
+      icon: "/icon-192.png?v=2",
+      badge: "/badge.png?v=2",
       // One alert at a time: "You're up" takes the place of "You're next", and buzzes again.
       tag: "smashilog",
       renotify: true,
