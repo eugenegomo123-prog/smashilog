@@ -195,6 +195,9 @@ export class ApiError extends Error {
   }
 }
 
+// Status 0 = the server was never reached.
+export const NO_CONNECTION_MESSAGE = "No connection. Check your signal, then try again.";
+
 // Fired when a saved login turns out to be dead and has been thrown away.
 // App.tsx listens and redraws the current page, which then falls back to its
 // login screen exactly as if the browser had never been signed in.
@@ -257,7 +260,14 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const sessionMatch = /^\/sessions\/(\d+)(?:\/|$|\?)/.exec(path);
   const code = sessionMatch ? sessionCode(Number(sessionMatch[1])) : null;
   if (code) headers.set("x-session-code", code);
-  const res = await fetch(`/api${path}`, { ...opts, headers });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { ...opts, headers });
+  } catch {
+    // The request never got an answer: no signal, Wi-Fi dropped, airplane mode.
+    // (The browser's own wording for this is "Failed to fetch".)
+    throw new ApiError(NO_CONNECTION_MESSAGE, 0);
+  }
   if (!res.ok) {
     const raw = await res.text().catch(() => "");
     let message = res.statusText;
@@ -600,8 +610,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ out, in: inId, from }),
     }),
+  // Ends a match, or corrects a finished one. After a correction, `rankKeptFor` names
+  // the players whose rank couldn't be corrected too (they've played since).
   submitScore: (matchId: number, score1: number, score2: number) =>
-    request<{ ok: true }>(`/matches/${matchId}`, { method: "PATCH", body: JSON.stringify({ score1, score2 }) }),
+    request<{ ok: true; rankKeptFor?: string[] }>(`/matches/${matchId}`, { method: "PATCH", body: JSON.stringify({ score1, score2 }) }),
   // ratingRollback reports what happened to each registered player's rating as
   // a result of removing this match -- see worker/lib/ratingIntegration.ts's
   // rollbackMatchRating. rolledBack: their rating was restored to what it was

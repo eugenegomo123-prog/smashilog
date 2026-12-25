@@ -3,16 +3,16 @@
 // that reads/writes accounts.mmr / ratingDeviation / seasonPoints / etc. and the
 // rating_history table.
 //
-// rateCompletedMatch is called from exactly one place: worker/index.ts's PATCH
-// /api/matches/:id, and only the moment a match first becomes "completed"
-// (never on a later score edit -- see AGENTS.md "Known simplifications" for
-// why). Wrapped in a try/catch at that call site, so a bug here can never
+// rateCompletedMatch is called by worker/index.ts's PATCH /api/matches/:id the
+// moment a match first becomes "completed". Correcting the score later goes through
+// rerateMatchAfterEdit (below) instead, so a correction never counts twice. Both
+// are wrapped in a try/catch at that call site, so a bug here can never
 // block a host from recording a score -- the original match/stats/queue flow
 // keeps working even if rating updates fail for some reason.
 //
 // rollbackMatchRating is the delete-time counterpart, called from worker/
 // index.ts's DELETE /api/matches/:id.
-import { and, asc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import type { Db } from "../../db";
 import { accounts, matches, players, ratingHistory } from "../../db/schema";
 import {
@@ -33,7 +33,12 @@ import {
 const RECENT_WINDOW_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-export async function rateCompletedMatch(db: Db, matchId: number): Promise<MatchRatingResult | null> {
+export async function rateCompletedMatch(
+  db: Db,
+  matchId: number,
+  // When the match was played. Only a re-rate passes it (rerateMatchAfterEdit).
+  now: Date = new Date(),
+): Promise<MatchRatingResult | null> {
   const [match] = await db.select().from(matches).where(eq(matches.id, matchId));
   if (!match || match.status !== "completed" || match.score1 == null || match.score2 == null) return null;
 
@@ -54,7 +59,6 @@ export async function rateCompletedMatch(db: Db, matchId: number): Promise<Match
   // check -- a small club app's whole match history is cheap to scan; no
   // per-session scoping here since the same two accounts could "farm" each
   // other across different sessions too.
-  const now = new Date();
   const cutoff = new Date(now.getTime() - RECENT_WINDOW_DAYS * MS_PER_DAY);
   const allCompleted = await db.select().from(matches).where(eq(matches.status, "completed"));
   const recentCompleted = allCompleted.filter(
@@ -211,37 +215,21 @@ export interface RatingRollbackResult {
 // for everything that's happened since) and say so plainly, than to "fix"
 // one match by quietly corrupting the ones after it.
 export async function rollbackMatchRating(db: Db, matchId: number): Promise<RatingRollbackResult> {
-  const rows = await db.select().from(ratingHistory).where(eq(ratingHistory.matchId, matchId));
   const result: RatingRollbackResult = { rolledBack: [], skipped: [] };
-  if (rows.length === 0) return result;
+  const context = await ratedMatchContext(db, matchId);
+  if (!context) return result;
 
-  for (const row of rows) {
-    const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId));
+  for (const { row, account, history } of context) {
     if (!account) continue; // the account itself is gone -- nothing left to roll back
-
-    const laterRows = await db
-      .select()
-      .from(ratingHistory)
-      .where(and(eq(ratingHistory.accountId, row.accountId), gt(ratingHistory.id, row.id)));
-    if (laterRows.length > 0) {
+    if (history.some((h) => h.id > row.id)) {
       result.skipped.push({ username: account.username, reason: "played a newer rated match since" });
       continue;
     }
 
-    const remaining = await db
-      .select()
-      .from(ratingHistory)
-      .where(and(eq(ratingHistory.accountId, row.accountId), ne(ratingHistory.id, row.id)))
-      .orderBy(asc(ratingHistory.id));
+    const remaining = history.filter((h) => h.id !== row.id);
     let streak = 0;
     for (const r of remaining) {
       streak = r.won ? Math.max(1, streak + 1) : 0;
-    }
-    const lastRemaining = remaining[remaining.length - 1];
-    let lastRemainingEndedAt: Date | null = null;
-    if (lastRemaining) {
-      const [lastMatch] = await db.select().from(matches).where(eq(matches.id, lastRemaining.matchId));
-      lastRemainingEndedAt = (lastMatch?.endedAt as unknown as Date | null) ?? null;
     }
 
     await db
@@ -252,7 +240,7 @@ export async function rollbackMatchRating(db: Db, matchId: number): Promise<Rati
         seasonPoints: row.previousSeasonPoints,
         ratedGamesPlayed: Math.max(0, account.ratedGamesPlayed - 1),
         currentRatingStreak: streak,
-        lastRatedMatchAt: lastRemainingEndedAt,
+        lastRatedMatchAt: remaining[remaining.length - 1]?.endedAt ?? null,
       })
       .where(eq(accounts.id, row.accountId));
 
@@ -261,6 +249,91 @@ export async function rollbackMatchRating(db: Db, matchId: number): Promise<Rati
 
   await db.delete(ratingHistory).where(eq(ratingHistory.matchId, matchId));
   return result;
+}
+
+// Everything the two functions here need to know about one rated match: each
+// account's rating_history row for it, the account, and that account's whole rated
+// history (oldest first, with when each match ended). Null when the match was never
+// rated. Three database calls however many of the four players have accounts -- it
+// used to be four per player, and a request is only allowed about 50.
+async function ratedMatchContext(db: Db, matchId: number) {
+  const rows = await db
+    .select()
+    .from(ratingHistory)
+    .where(eq(ratingHistory.matchId, matchId))
+    .orderBy(asc(ratingHistory.id));
+  if (rows.length === 0) return null;
+  const accountIds = rows.map((r) => r.accountId);
+  const accountRows = await db
+    .select({ id: accounts.id, username: accounts.username, ratedGamesPlayed: accounts.ratedGamesPlayed })
+    .from(accounts)
+    .where(inArray(accounts.id, accountIds));
+  const historyRows = await db
+    .select({
+      id: ratingHistory.id,
+      accountId: ratingHistory.accountId,
+      won: ratingHistory.won,
+      endedAt: matches.endedAt,
+    })
+    .from(ratingHistory)
+    .leftJoin(matches, eq(ratingHistory.matchId, matches.id))
+    .where(inArray(ratingHistory.accountId, accountIds))
+    .orderBy(asc(ratingHistory.id));
+  return rows.map((row) => ({
+    row,
+    account: accountRows.find((a) => a.id === row.accountId),
+    history: historyRows.filter((h) => h.accountId === row.accountId),
+  }));
+}
+
+// Usernames of the accounts in this match that have a rated match that ended after it.
+async function accountsRatedSince(db: Db, matchId: number, endedAt: Date): Promise<string[]> {
+  const [match] = await db.select().from(matches).where(eq(matches.id, matchId));
+  if (!match) return [];
+  const later = await db
+    .selectDistinct({ username: accounts.username })
+    .from(players)
+    .innerJoin(accounts, eq(players.accountId, accounts.id))
+    .innerJoin(ratingHistory, eq(ratingHistory.accountId, accounts.id))
+    .innerJoin(matches, eq(ratingHistory.matchId, matches.id))
+    .where(
+      and(inArray(players.id, [...(match.team1 as number[]), ...(match.team2 as number[])]), gt(matches.endedAt, endedAt)),
+    );
+  return later.map((r) => r.username);
+}
+
+// After the host corrects a finished match's score: takes the match's old rating
+// effect back and rates it again with the right score. All or nothing -- it only
+// happens when this is still the latest rated match of every account in it, for the
+// same reason rollbackMatchRating skips older ones (undoing one would mean replaying
+// everything after it). Otherwise nobody's rating moves, and the players who have
+// played since are returned so the host can be told. `endedAt` keeps the match's own
+// time, so a correction an hour later doesn't look like a new match.
+//
+// `wasTie`: a tied score is never rated, so a tie entered by mistake has nothing to
+// take back -- once corrected it is rated for the first time, under the same
+// condition.
+export async function rerateMatchAfterEdit(
+  db: Db,
+  matchId: number,
+  endedAt: Date | null,
+  wasTie: boolean,
+): Promise<{ rerated: boolean; playedSince: string[] }> {
+  const context = await ratedMatchContext(db, matchId);
+  if (!context) {
+    if (!wasTie || !endedAt) return { rerated: false, playedSince: [] };
+    const since = await accountsRatedSince(db, matchId, endedAt);
+    if (since.length > 0) return { rerated: false, playedSince: since };
+    const result = await rateCompletedMatch(db, matchId, endedAt);
+    return { rerated: result?.rated ?? false, playedSince: [] };
+  }
+  const playedSince = context
+    .filter(({ row, history }) => history.some((h) => h.id > row.id))
+    .map(({ account }) => account?.username ?? "A player");
+  if (playedSince.length > 0) return { rerated: false, playedSince };
+  await rollbackMatchRating(db, matchId);
+  await rateCompletedMatch(db, matchId, endedAt ?? new Date());
+  return { rerated: true, playedSince: [] };
 }
 
 // Used by GET /api/me/rating -- the player-facing view. Never exposes raw

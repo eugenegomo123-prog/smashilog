@@ -260,20 +260,25 @@ function PendingWatcher({ sessionId, isAccount }: { sessionId: number; isAccount
   const navigate = useNavigate();
   useEffect(() => {
     const interval = setInterval(async () => {
-      if (isAccount) {
-        const mine = await api.getMyPlayerInSession(sessionId);
-        if (mine?.approved) {
+      if (document.hidden) return; // phone locked or another app open: nothing to show
+      try {
+        if (isAccount) {
+          const mine = await api.getMyPlayerInSession(sessionId);
+          if (mine?.approved) {
+            clearInterval(interval);
+            navigate(`/session/${sessionId}`);
+          }
+          return;
+        }
+        const playerId = Number(localStorage.getItem(playerKey(sessionId)));
+        const list = await api.listPlayers(sessionId);
+        const me = list.find((p) => p.id === playerId);
+        if (me?.approved) {
           clearInterval(interval);
           navigate(`/session/${sessionId}`);
         }
-        return;
-      }
-      const playerId = Number(localStorage.getItem(playerKey(sessionId)));
-      const list = await api.listPlayers(sessionId);
-      const me = list.find((p) => p.id === playerId);
-      if (me?.approved) {
-        clearInterval(interval);
-        navigate(`/session/${sessionId}`);
+      } catch {
+        // No signal for a moment: just try again on the next round.
       }
     }, 3000);
     return () => clearInterval(interval);

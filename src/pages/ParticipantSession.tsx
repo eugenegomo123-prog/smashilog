@@ -25,6 +25,8 @@ import { BottomNav, type NavItem } from "../ui/BottomNav";
 import { SessionHeader } from "../ui/SessionHeader";
 import { StatStrip } from "../ui/StatTiles";
 import { Segmented } from "../ui/Segmented";
+import { ConnectionNotice } from "../ui/ConnectionNotice";
+import { tryAction } from "../ui/tryAction";
 import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt } from "../ui/CourtParts";
 import {
@@ -203,6 +205,8 @@ export default function ParticipantSession() {
     queued: [],
   });
   const [statusPopup, setStatusPopup] = useState<string | null>(null);
+  // The last refresh didn't get through (see ConnectionNotice).
+  const [offline, setOffline] = useState(false);
   const lastStatusKey = useRef<string | null>(null);
 
   const [myId, setMyId] = useState<number | null>(
@@ -296,8 +300,12 @@ export default function ParticipantSession() {
         navigate("/join", { replace: true });
         return;
       }
-      throw err;
+      // No signal, or the server hiccuped: keep what's on screen and try again
+      // at the next refresh.
+      setOffline(true);
+      return;
     }
+    setOffline(false);
     // A guest's name is remembered in this browser (see ParticipantJoin.tsx).
     // If that player is gone from the session -- the host removed or rejected
     // them -- the saved name points at nobody, and since "Join" skips straight
@@ -348,7 +356,14 @@ export default function ParticipantSession() {
   const me = myId ? players.find((p) => p.id === myId) : undefined;
   const topRankedIds = computeTopRankedIds(players);
 
-  if (!session) return <PageSkeleton nav />;
+  if (!session) {
+    return (
+      <>
+        <ConnectionNotice show={offline} />
+        <PageSkeleton nav />
+      </>
+    );
+  }
 
   // A finished session only has its results to look at.
   const navItems: NavItem<Tab>[] = isEnded
@@ -412,6 +427,7 @@ export default function ParticipantSession() {
       </Link>
       {statusPopup && <StatusPopup message={statusPopup} onDismiss={() => setStatusPopup(null)} />}
       <SessionHeader name={session.name} status={session.status} isPrivate={session.isPrivate} />
+      <ConnectionNotice show={offline} />
 
       <div key={tab} className="tab-panel">
       {tab === "home" && (
@@ -948,12 +964,16 @@ function MeTab({
         </div>
       </div>
       <div className="card">
-        <label>Preferred partner</label>
+        <label htmlFor="preferred-partner">Preferred partner</label>
         <select
+          id="preferred-partner"
           value={player.preferredPartnerId ?? ""}
           onChange={async (e) => {
             const v = e.target.value ? Number(e.target.value) : null;
-            await api.updatePlayer(player.id, { preferredPartnerId: v });
+            await tryAction(
+              () => api.updatePlayer(player.id, { preferredPartnerId: v }),
+              "Your preferred partner wasn't changed.",
+            );
             onChanged();
           }}
         >

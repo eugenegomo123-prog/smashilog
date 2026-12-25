@@ -278,12 +278,22 @@ export async function computeAllTimeRanking(db: Db): Promise<AccountRankEntry[]>
   return [...byAccount.values()].filter((e) => e.gamesPlayed > 0);
 }
 
+// Months are counted in Philippine time (UTC+8, no daylight saving): the server's own
+// clock is UTC, which made a month start at 8 AM here and put games played before
+// then in the month before.
+const CLUB_UTC_OFFSET_HOURS = 8;
+
+// Midnight on the 1st of a month (1-12; 13 is next January) in the club's time.
+function clubMonthStart(year: number, month: number): Date {
+  return new Date(Date.UTC(year, month - 1, 1, -CLUB_UTC_OFFSET_HOURS));
+}
+
 // A specific month ("YYYY-MM"): per-session totals don't break down by month, so
 // this recomputes directly from completed matches that ended within that month.
 export async function computeMonthRanking(db: Db, month: string): Promise<AccountRankEntry[]> {
   const [yearStr, monthStr] = month.split("-");
-  const start = new Date(Date.UTC(Number(yearStr), Number(monthStr) - 1, 1));
-  const end = new Date(Date.UTC(Number(yearStr), Number(monthStr), 1));
+  const start = clubMonthStart(Number(yearStr), Number(monthStr));
+  const end = clubMonthStart(Number(yearStr), Number(monthStr) + 1);
 
   const allAccounts = await db.select().from(accounts);
   const allPlayers = await db.select().from(players);

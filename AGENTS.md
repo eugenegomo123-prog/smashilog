@@ -92,6 +92,9 @@ here, update this file in the same change.
   Only the host ever receives `joinCode`; everyone else gets `isPrivate: true` and `joinCode: null`
   (`presentSession`). The choice is made at creation and can't be changed later. Note the link (with its code)
   is sent to the third-party QR image service like any join link.
+- **Players who have played can't be removed** (`DELETE /api/players/:id` answers 400): matches store only player ids,
+  so History would show "?" for them. The roster offers Inactive instead. Removing someone who hasn't played also
+  deletes the waiting / suggested matches they were in.
 - A new player always starts `status: "inactive"` (joining isn't the same as having arrived), and `approved: false`
   unless the host added them. The host approves join requests and sets `level` (what the player asked for is kept
   in `requestedLevel`); `approved`, `name` and `level` are host-only. Status (`active` / `resting` / `inactive`),
@@ -122,7 +125,9 @@ match finishing, an on-court match being deleted.
 
 Finishing a match is `PATCH /api/matches/:id`: it saves the score, calls `recomputeSessionStats`, and on the
 **first** completion fills the freed court (`fillOpenCourtsFromQueue(..., { replan: true })`) and then updates
-ratings. Editing a score later re-runs the stats only. `DELETE /api/matches/:id` rolls the rating change back (when
+ratings. Editing a score later re-runs the stats and, when it's safe, the rating (`rerateMatchAfterEdit`, see
+Ratings). Scores are read with `worker/lib/score.ts` on both sides (whole numbers 0–99; anything else is refused —
+"21," once travelled as `null` and was saved as 0). `DELETE /api/matches/:id` rolls the rating change back (when
 safe), deletes the match, recomputes stats and, if it was on a court, fills it again. Suggestions can't be deleted
 that way.
 
@@ -254,7 +259,7 @@ is exactly the old behaviour (checked: 300 simulated sessions gave identical mat
 - `auth.ts`, `playerAuth.ts`, `passwords.ts` — tokens and password hashing (Web Crypto, so every function is async).
 - `rating.ts` / `ratingIntegration.ts` — the rating engine (pure) and its database glue.
 - `accountStats.ts` — cross-session numbers for an account: overall stats, partner and head-to-head stats, all-time
-  and monthly ranking, session history and per-session detail.
+  and monthly ranking (months are Philippine time, UTC+8 — `clubMonthStart`), session history and per-session detail.
 - `bestieRival.ts` — pure Bestie / Rival picks (3+ games; Bestie 50%+ together, Rival under 50% against), used
   by the browser and by the public profile route.
 
@@ -268,9 +273,11 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
 `LEVEL_MMR_TARGET`). Guests are never rated; they count as opponents and partners at a level-based rating
 (`GUEST_LEVEL_MMR`).
 
-- `rateCompletedMatch` runs once, when a match **first** completes. A later score edit never re-rates, so a
-  correction can't double-apply. It is wrapped in try/catch at the call site: a rating bug must never stop a host
-  recording a score.
+- `rateCompletedMatch` runs when a match **first** completes. Correcting the score later goes through
+  `rerateMatchAfterEdit`: it takes the old effect back and rates again, but **only if this is still the latest rated
+  match of every account in it** (all or nothing). Otherwise no rating moves and the route returns those names as
+  `rankKeptFor`, which the History tab shows. Both are wrapped in try/catch at the call site: a rating bug must never
+  stop a host recording a score.
 - `rollbackMatchRating` runs when a match is deleted. It is skipped when the account has since played a newer rated
   match (undoing it safely would need a full replay), and the `rating_history` rows are cleared either way —
   they reference the match, so the delete would fail on the foreign key otherwise (account deletion clears them
@@ -338,6 +345,10 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
 - Top level of `src/` — `api.ts` (typed client and shared types; adds the auth headers and throws
   `ApiError(server message)`), `dates.ts`, `dialogs.tsx`, `loading.tsx`, `shareImage.ts` (draws the shareable results PNG on a
   canvas), `overallRecord.tsx`, `partnerStats.tsx`, `accountAvatar.tsx`, `rankAvatar.tsx`, `imageUpload.ts`.
+- **Failed taps and lost signal:** wrap anything the person asked for in `tryAction` (`src/ui/tryAction.ts`), which
+  says plainly when it didn't go through. A request that never reached the server throws `ApiError` with status 0
+  (`NO_CONNECTION_MESSAGE`); the session pages keep the last data on screen and show `ConnectionNotice` until a
+  refresh works. Scores typed on a court card are kept per match in `sessionStorage` (`src/ui/scoreDrafts.ts`).
 - **Dialogs:** use `alertDialog` / `confirmDialog` / `promptDialog` from `src/dialogs.tsx` (awaited, themed,
   rendered by `DialogHost` in `App.tsx`) — never the browser's `alert` / `confirm` / `prompt`.
 - **Loading:** `Loading` and the `Skeleton` screens, which keep the real cards' sizes so nothing jumps.
@@ -352,7 +363,7 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
 ## Testing and checking your work
 
 - There is **no test runner installed** (no `npm test`). `worker/lib/rating.test.ts`, `matchmaking.test.ts`,
-  `autoqueue.test.ts` and `editMatch.test.ts` are written against vitest-style `describe` / `it` / `expect` and are excluded from the
+  `autoqueue.test.ts`, `editMatch.test.ts` and `score.test.ts` are written against vitest-style `describe` / `it` / `expect` and are excluded from the
   Worker type-check. They call the pure functions with fixed inputs and clocks, so they run as-is once a runner is
   added — or, where installing isn't possible, with a tiny stand-in that provides those three functions. If you add
   vitest, update `package-lock.json` too (see above).
@@ -373,7 +384,8 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   closed) would need a service worker and a push provider.
 - **No realtime sync:** devices poll every 4–5 seconds, which is plenty for courtside use. Swap in Postgres
   LISTEN/NOTIFY or a realtime provider if that changes.
-- **Ratings are applied once** (see above); editing a score afterwards fixes the session stats but not the rating.
+- **An old score correction doesn't move ranks** once one of its players has played a newer rated match (see
+  Ratings); the session stats are always corrected.
 - **The Auto queue's look-ahead is a best-effort forecast** (see above), not a promise about who plays when.
 
 ## Conventions

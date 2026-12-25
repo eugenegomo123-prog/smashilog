@@ -3289,6 +3289,20 @@ button.chip.pick.open-slot {
   text-transform: uppercase;
 }
 
-.queue-actions .btn + .btn {
-  margin-left: 0;
+.icon-btn.danger {
+  color: var(--bad);
+}
+
+/* The session pages' "No connection" bar (src/ui/ConnectionNotice.tsx). */
+.connection-notice {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  margin: 8px 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #3a2f12;
+  color: var(--resting);
+  font-size: 14px;
+  font-weight: 600;
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   api,
+  ApiError,
   joinLink,
   MATCH_STYLE_INFO,
   styleOf,
@@ -34,6 +35,9 @@ import { HistoryItem } from "../ui/HistoryParts";
 import { Segmented } from "../ui/Segmented";
 import { EditPlayers, type EditContext } from "../ui/EditPlayers";
 import { Fold } from "../ui/Fold";
+import { ConnectionNotice } from "../ui/ConnectionNotice";
+import { tryAction } from "../ui/tryAction";
+import { clearScoreDraft, readScoreDraft, saveScoreDraft } from "../ui/scoreDrafts";
 import { formatDateLong, formatDateTime } from "../dates";
 // Pure, dependency-free scoring module shared with the Worker's matchmaking
 // generator (worker/lib/regenerate.ts) -- imported directly rather than
@@ -45,6 +49,7 @@ import {
   isAcceptableGrade,
   type MatchQuality,
 } from "../../worker/lib/matchmaking";
+import { cleanScoreInput, parseScore } from "../../worker/lib/score";
 // Pure rules shared with the Worker's Auto queue (no database in it), so the screen says exactly what
 // the server will do: how many players full planning needs, and which planned matches a new one replaces.
 import { lookaheadModeFor, planManualInsert, playersNeededForLookahead } from "../../worker/lib/autoqueue";
@@ -341,6 +346,8 @@ export default function HostSession() {
     queued: [],
   });
   const [error, setError] = useState("");
+  // The last refresh never reached the server (see ConnectionNotice).
+  const [offline, setOffline] = useState(false);
 
   useEffect(() => {
     if (!api.isHost()) {
@@ -362,15 +369,27 @@ export default function HostSession() {
       setSession(s);
       setPlayers(p);
       setMatchData(m);
+      setError("");
+      setOffline(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load session");
+      const unreachable = err instanceof ApiError && err.status === 0;
+      setOffline(unreachable);
+      setError(unreachable ? "" : err instanceof Error ? err.message : "Failed to load session");
     }
   }
 
   const playerById = (pid: number) => players.find((p) => p.id === pid);
   const topRankedIds = computeTopRankedIds(players);
 
-  if (!session) return error ? <div className="screen empty-state">{error}</div> : <PageSkeleton nav />;
+  if (!session) {
+    if (error) return <div className="screen empty-state">{error}</div>;
+    return (
+      <>
+        <ConnectionNotice show={offline} />
+        <PageSkeleton nav />
+      </>
+    );
+  }
 
   const pending = players.filter((p) => !p.approved);
 
@@ -424,6 +443,7 @@ export default function HostSession() {
         </p>
       )}
       {error && <div className="error-text">{error}</div>}
+      <ConnectionNotice show={offline} />
 
       <div key={tab} className="tab-panel">
       {tab === "players" && (
@@ -469,7 +489,9 @@ export default function HostSession() {
         />
       )}
       {tab === "history" && <HistoryTab history={matchData.history} playerById={playerById} onChanged={load} />}
-      {tab === "settings" && <SettingsTab session={session} onChanged={load} />}
+      {tab === "settings" && (
+        <SettingsTab session={session} onCourt={matchData.ongoing.length} onChanged={load} />
+      )}
       </div>
 
       <BottomNav items={navItems} active={tab === "settings" ? null : tab} onChange={setTab} />
@@ -506,9 +528,10 @@ function PlayersTab({
   async function addPlayer(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    await api.addPlayer(sessionId, name.trim(), level);
-    setName("");
-    onChanged();
+    if (await tryAction(() => api.addPlayer(sessionId, name.trim(), level), `${name.trim()} wasn't added.`)) {
+      setName("");
+      onChanged();
+    }
   }
 
   return (
@@ -529,7 +552,10 @@ function PlayersTab({
                   <button
                     className="btn small primary"
                     onClick={async () => {
-                      await api.updatePlayer(p.id, { approved: true, level: p.requestedLevel ?? "C" });
+                      await tryAction(
+                        () => api.updatePlayer(p.id, { approved: true, level: p.requestedLevel ?? "C" }),
+                        `${p.name} wasn't approved.`,
+                      );
                       onChanged();
                     }}
                   >
@@ -538,7 +564,7 @@ function PlayersTab({
                   <button
                     className="btn small danger"
                     onClick={async () => {
-                      await api.removePlayer(p.id);
+                      await tryAction(() => api.removePlayer(p.id), `${p.name}'s request wasn't declined.`);
                       onChanged();
                     }}
                   >
@@ -553,8 +579,13 @@ function PlayersTab({
 
       <h3 className="section-title" style={{ marginTop: pending.length ? 24 : 0 }}>Add a player</h3>
       <form className="card row" onSubmit={addPlayer}>
-        <input placeholder="Player name" value={name} onChange={(e) => setName(e.target.value)} />
-        <select value={level} onChange={(e) => setLevel(e.target.value as Level)} style={{ width: 110 }}>
+        <input placeholder="Player name" aria-label="Player name" value={name} onChange={(e) => setName(e.target.value)} />
+        <select
+          aria-label="Level"
+          value={level}
+          onChange={(e) => setLevel(e.target.value as Level)}
+          style={{ width: 110 }}
+        >
           {LEVELS.map((l) => (
             <option key={l} value={l}>
               {LEVEL_ICON[l]} {l}
@@ -569,6 +600,7 @@ function PlayersTab({
       <h3 className="section-title" style={{ marginTop: 24 }}>Roster ({approved.length})</h3>
       <input
         placeholder="Search players…"
+        aria-label="Search players"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         style={{ marginBottom: 10 }}
@@ -665,6 +697,23 @@ function RosterItem({
   }
 
   async function remove() {
+    // Someone who has played can't be taken out: their finished matches would be
+    // left with a nameless "?". Inactive does what the host wants here.
+    if (p.gamesPlayed > 0) {
+      if (status === "inactive") {
+        await alertDialog(
+          `${p.name} has already played, so they stay in the history. They're Inactive, so they won't be put in any match.`,
+        );
+      } else if (
+        await confirmDialog(
+          `${p.name} has already played, so they can't be removed without breaking the history. Set them to Inactive instead? They won't be put in any new match.`,
+          { confirmLabel: "Set Inactive" },
+        )
+      ) {
+        await save({ status: "inactive" });
+      }
+      return;
+    }
     if (
       !(await confirmDialog(`Remove ${p.name} from this session?`, {
         confirmLabel: "Remove",
@@ -894,14 +943,28 @@ function ScoreCard({
 }) {
   // "Edit players" open: the card shows the editor instead of the score boxes.
   const [editing, setEditing] = useState(false);
-  const [score1, setScore1] = useState("");
-  const [score2, setScore2] = useState("");
+  // What's typed so far, kept if the host looks at another tab (see scoreDrafts).
+  const [[score1, score2], setScores] = useState(() => readScoreDraft(match.id));
   const [submitting, setSubmitting] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [missing, setMissing] = useState(false);
+
+  function typeScore(team: 1 | 2, text: string) {
+    const typed = cleanScoreInput(text);
+    const next: [string, string] = team === 1 ? [typed, score2] : [score1, typed];
+    setScores(next);
+    saveScoreDraft(match.id, ...next);
+    setMissing(false);
+  }
 
   async function submit() {
-    if (score1 === "" || score2 === "") return;
-    if (Number(score1) === Number(score2)) {
+    const s1 = parseScore(score1);
+    const s2 = parseScore(score2);
+    if (s1 === null || s2 === null) {
+      setMissing(true);
+      return;
+    }
+    if (s1 === s2) {
       if (
         !(await confirmDialog("Scores are tied — is that right? Badminton games don't usually end in a tie.", {
           confirmLabel: "Yes, save it",
@@ -910,12 +973,12 @@ function ScoreCard({
         return;
     }
     setSubmitting(true);
-    try {
-      await api.submitScore(match.id, Number(score1), Number(score2));
+    const saved = await tryAction(() => api.submitScore(match.id, s1, s2), "The score may not be saved yet.");
+    if (saved) {
+      clearScoreDraft(match.id);
       await onChanged();
-    } finally {
-      setSubmitting(false);
     }
+    setSubmitting(false);
   }
 
   async function remove() {
@@ -927,12 +990,12 @@ function ScoreCard({
     )
       return;
     setRemoving(true);
-    try {
-      await api.deleteMatch(match.id);
+    const removed = await tryAction(() => api.deleteMatch(match.id), "The match wasn't removed.");
+    if (removed) {
+      clearScoreDraft(match.id);
       await onChanged();
-    } finally {
-      setRemoving(false);
     }
+    setRemoving(false);
   }
 
   const flags = matchFlags(match.team1, match.team2, playerById, topRankedIds);
@@ -961,7 +1024,7 @@ function ScoreCard({
           placeholder="0"
           aria-label="Team 1 score"
           value={score1}
-          onChange={(e) => setScore1(e.target.value)}
+          onChange={(e) => typeScore(1, e.target.value)}
           inputMode="numeric"
         />
       </div>
@@ -977,10 +1040,15 @@ function ScoreCard({
           placeholder="0"
           aria-label="Team 2 score"
           value={score2}
-          onChange={(e) => setScore2(e.target.value)}
+          onChange={(e) => typeScore(2, e.target.value)}
           inputMode="numeric"
         />
       </div>
+      {missing && (
+        <div className="error-text" role="alert" style={{ marginTop: 8 }}>
+          Enter both scores first.
+        </div>
+      )}
       <div className="court-actions">
         <button className="btn small primary" onClick={submit} disabled={submitting}>
           End match
@@ -1176,12 +1244,9 @@ function QueueTab({
 
   const regenerate = async () => {
     setRegenerating(true);
-    try {
-      await api.regenerateSuggestions(sessionId);
-      await onChanged();
-    } finally {
-      setRegenerating(false);
-    }
+    await tryAction(() => api.regenerateSuggestions(sessionId), "No new suggestions were made.");
+    await onChanged();
+    setRegenerating(false);
   };
 
   // Order: the switch, then the queue itself (what the host checks most, and
@@ -1559,12 +1624,9 @@ function ActualQueueSection({
     const order = queued.map((m) => m.id);
     [order[index], order[newIndex]] = [order[newIndex], order[index]];
     setBusyId(queued[index].id);
-    try {
-      await api.reorderQueue(sessionId, order);
-      await onChanged();
-    } finally {
-      setBusyId(null);
-    }
+    await tryAction(() => api.reorderQueue(sessionId, order), "The queue order wasn't changed.");
+    await onChanged();
+    setBusyId(null);
   }
 
   async function remove(matchId: number) {
@@ -1576,12 +1638,9 @@ function ActualQueueSection({
     )
       return;
     setBusyId(matchId);
-    try {
-      await api.deleteMatch(matchId);
-      await onChanged();
-    } finally {
-      setBusyId(null);
-    }
+    await tryAction(() => api.deleteMatch(matchId), "The match wasn't removed.");
+    await onChanged();
+    setBusyId(null);
   }
 
   return (
@@ -1638,9 +1697,14 @@ function ActualQueueSection({
                   <Icon name="pencil" size={16} />
                   Edit
                 </button>
-                <button className="btn small danger" onClick={() => remove(m.id)} disabled={busy}>
-                  <Icon name="trash" size={16} />
-                  Remove
+                <button
+                  type="button"
+                  className="icon-btn lg danger"
+                  aria-label={`Remove match ${i + 1}`}
+                  onClick={() => remove(m.id)}
+                  disabled={busy}
+                >
+                  <Icon name="trash" />
                 </button>
               </div>
             }
@@ -1922,6 +1986,16 @@ function HistoryTab({
     setTimeout(() => setNote(""), 8000);
   }
 
+  // Correcting a score also corrects ranks, except for players who have already
+  // played a newer match (see rerateMatchAfterEdit in worker/lib/ratingIntegration.ts).
+  function handleScoreFixed(rankKeptFor: string[]) {
+    if (rankKeptFor.length === 0) return;
+    setNote(
+      `Score saved. Ranks from this match stay as they were, because ${rankKeptFor.join(", ")} already played a newer match.`,
+    );
+    setTimeout(() => setNote(""), 8000);
+  }
+
   return (
     <div>
       <div className="search-field">
@@ -1938,7 +2012,14 @@ function HistoryTab({
       )}
       <div className="stack cols">
         {filtered.map((m) => (
-          <HistoryCard key={m.id} match={m} playerById={playerById} onChanged={onChanged} onDeleted={handleDeleted} />
+          <HistoryCard
+            key={m.id}
+            match={m}
+            playerById={playerById}
+            onChanged={onChanged}
+            onDeleted={handleDeleted}
+            onScoreFixed={handleScoreFixed}
+          />
         ))}
         {history.length === 0 && <div className="empty-state">No completed matches yet.</div>}
         {history.length > 0 && filtered.length === 0 && (
@@ -1954,11 +2035,13 @@ function HistoryCard({
   playerById,
   onChanged,
   onDeleted,
+  onScoreFixed,
 }: {
   match: Match;
   playerById: (id: number) => Player | undefined;
   onChanged: () => void;
   onDeleted: (ratingRollback?: { rolledBack: string[]; skipped: { username: string; reason: string }[] }) => void;
+  onScoreFixed: (rankKeptFor: string[]) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [score1, setScore1] = useState(String(match.score1 ?? 0));
@@ -1967,7 +2050,13 @@ function HistoryCard({
   const [error, setError] = useState("");
 
   async function save() {
-    if (Number(score1) === Number(score2)) {
+    const s1 = parseScore(score1);
+    const s2 = parseScore(score2);
+    if (s1 === null || s2 === null) {
+      setError("Enter both scores first.");
+      return;
+    }
+    if (s1 === s2) {
       if (
         !(await confirmDialog("Scores are tied — is that right? Badminton games don't usually end in a tie.", {
           confirmLabel: "Yes, save it",
@@ -1977,9 +2066,10 @@ function HistoryCard({
     }
     setError("");
     try {
-      await api.submitScore(match.id, Number(score1), Number(score2));
+      const res = await api.submitScore(match.id, s1, s2);
       setEditing(false);
       await onChanged();
+      onScoreFixed(res.rankKeptFor ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save this score");
     }
@@ -2025,7 +2115,7 @@ function HistoryCard({
             className="score-input"
             aria-label={`Score for ${teamName(match.team1)}`}
             value={score1}
-            onChange={(e) => setScore1(e.target.value)}
+            onChange={(e) => setScore1(cleanScoreInput(e.target.value))}
             inputMode="numeric"
           />
         ) : undefined
@@ -2036,7 +2126,7 @@ function HistoryCard({
             className="score-input"
             aria-label={`Score for ${teamName(match.team2)}`}
             value={score2}
-            onChange={(e) => setScore2(e.target.value)}
+            onChange={(e) => setScore2(cleanScoreInput(e.target.value))}
             inputMode="numeric"
           />
         ) : undefined
@@ -2069,7 +2159,16 @@ function HistoryCard({
   );
 }
 
-function SettingsTab({ session, onChanged }: { session: Session; onChanged: () => void }) {
+function SettingsTab({
+  session,
+  onCourt,
+  onChanged,
+}: {
+  session: Session;
+  // Matches on court right now, for the "End session?" question.
+  onCourt: number;
+  onChanged: () => void;
+}) {
   const navigate = useNavigate();
   const [courtCount, setCourtCount] = useState(session.courtCount);
   const [copied, setCopied] = useState(false);
@@ -2166,7 +2265,7 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
       <div className="card">
         <label>Number of courts</label>
         <div className="row">
-          <input type="number" min={1} max={20} value={courtCount} onChange={(e) => setCourtCount(Number(e.target.value))} />
+          <input aria-label="Number of courts" type="number" min={1} max={20} value={courtCount} onChange={(e) => setCourtCount(Number(e.target.value))} />
           <button
             className="btn primary"
             onClick={async () => {
@@ -2175,7 +2274,14 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
               // therefore any ongoing match's link to it) -- it only
               // generates fresh ids for newly-added slots. See
               // worker/lib/courts.ts's resizeCourts.
-              await api.updateSession(session.id, { courtCount });
+              if (!Number.isInteger(courtCount) || courtCount < 1 || courtCount > 20) {
+                await alertDialog("Enter a number of courts from 1 to 20.");
+                return;
+              }
+              await tryAction(
+                () => api.updateSession(session.id, { courtCount }),
+                "The number of courts wasn't changed.",
+              );
               onChanged();
             }}
           >
@@ -2190,6 +2296,7 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
           {session.courtLabels.map((court) => (
             <input
               key={court.id}
+              aria-label={`Name of ${court.label}`}
               defaultValue={court.label}
               onBlur={async (e) => {
                 const label = e.target.value.trim() || court.label;
@@ -2197,7 +2304,7 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
                 // Renames by stable id -- the court's identity (and any live
                 // match on it) is untouched, and this never changes how many
                 // court slots there are. See worker/lib/courts.ts.
-                await api.renameCourt(session.id, court.id, label);
+                await tryAction(() => api.renameCourt(session.id, court.id, label), "The court wasn't renamed.");
                 onChanged();
               }}
             />
@@ -2210,7 +2317,18 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
           <button
             className="btn"
             onClick={async () => {
-              await api.updateSession(session.id, { status: "ended" });
+              const unfinished =
+                onCourt === 0
+                  ? ""
+                  : ` ${onCourt === 1 ? "1 match is" : `${onCourt} matches are`} still on court with no score saved.`;
+              if (
+                !(await confirmDialog(
+                  `End "${session.name}"?${unfinished} Players will see the final results. You can reopen it later.`,
+                  { confirmLabel: "End session" },
+                ))
+              )
+                return;
+              await tryAction(() => api.updateSession(session.id, { status: "ended" }), "The session wasn't ended.");
               onChanged();
             }}
           >
@@ -2220,7 +2338,7 @@ function SettingsTab({ session, onChanged }: { session: Session; onChanged: () =
           <button
             className="btn"
             onClick={async () => {
-              await api.updateSession(session.id, { status: "active" });
+              await tryAction(() => api.updateSession(session.id, { status: "active" }), "The session wasn't reopened.");
               onChanged();
             }}
           >

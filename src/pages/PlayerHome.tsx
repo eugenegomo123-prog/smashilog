@@ -777,6 +777,8 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
     try {
       await api.updateMyPicture(null);
       await reloadMe();
+    } catch (err) {
+      setPictureError(err instanceof Error ? err.message : "Could not remove that picture");
     } finally {
       setUploading(false);
     }
@@ -925,12 +927,13 @@ function AccountTab({ onRenamed }: { onRenamed: () => void }) {
       </div>
 
       <div className="card">
-        <label>Your level</label>
+        <label htmlFor="my-level">Your level</label>
         <div className="subtitle" style={{ marginTop: 2, marginBottom: 10 }}>
           Used to fill in "Requested level" automatically the next time you request to join a session —
           no more picking it each time.
         </div>
         <select
+          id="my-level"
           value={level ?? "C"}
           disabled={level === null || levelSaving}
           onChange={(e) => saveLevel(e.target.value as Level)}

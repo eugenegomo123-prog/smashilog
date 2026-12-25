@@ -17,6 +17,7 @@ import { hashPassword, verifyPassword } from "./lib/passwords";
 import { pickBestie, pickRival, slimRecord } from "./lib/bestieRival";
 import { normalizeMatchStyle } from "./lib/matchmaking";
 import { planPlayerSwap } from "./lib/editMatch";
+import { parseScore } from "./lib/score";
 import { regenerateQueue } from "./lib/regenerate";
 import {
   autoQueueIsOn,
@@ -28,7 +29,13 @@ import {
   MAX_QUEUE_LENGTH,
 } from "./lib/queue";
 import { recomputeSessionStats } from "./lib/stats";
-import { rateCompletedMatch, rollbackMatchRating, publicRatingView, ratingHistoryView } from "./lib/ratingIntegration";
+import {
+  rateCompletedMatch,
+  rerateMatchAfterEdit,
+  rollbackMatchRating,
+  publicRatingView,
+  ratingHistoryView,
+} from "./lib/ratingIntegration";
 import { normalizeCourts, resizeCourts, type Court } from "./lib/courts";
 
 // A session row as read from the DB, with courtLabels normalized to the
@@ -685,8 +692,11 @@ app.patch("/api/sessions/:id", async (c) => {
   // ongoing match's courtId stays valid across a resize, not just a rename.
   // Court labels themselves are never set in bulk here -- see the dedicated
   // PATCH /sessions/:id/courts/:courtId endpoint below for renaming one court.
-  if (Number.isFinite(Number(body.courtCount))) {
+  if (body.courtCount !== undefined) {
     const newCount = Number(body.courtCount);
+    if (!Number.isInteger(newCount) || newCount < 1 || newCount > 20) {
+      return c.json({ error: "Enter a number of courts from 1 to 20." }, 400);
+    }
     const [existing] = await db.select().from(sessions).where(eq(sessions.id, id));
     if (!existing) return c.text("Not found", 404);
     updates.courtCount = newCount;
@@ -1205,6 +1215,24 @@ app.delete("/api/players/:id", async (c) => {
   if (!Number.isFinite(id)) return c.text("Invalid player id", 400);
   if (!(await requireHost(c.req.raw, hostSecret(c.env)))) return c.text("Unauthorized", 401);
   const db = getDb(c.env.DATABASE_URL);
+  const [player] = await db.select().from(players).where(eq(players.id, id));
+  if (!player) return c.json({ ok: true }); // already gone
+  // Matches only store player ids, so removing someone who has played (or is on a
+  // court) would leave a nameless "?" in everyone's history. They can be made
+  // Inactive instead, which keeps them out of every new match.
+  const theirs = (await db.select().from(matches).where(eq(matches.sessionId, player.sessionId))).filter((m) =>
+    [...(m.team1 as number[]), ...(m.team2 as number[])].includes(id),
+  );
+  if (theirs.some((m) => m.status === "completed" || m.status === "ongoing")) {
+    return c.json(
+      { error: `${player.name} has already played in this session, so they can't be removed. Set them to Inactive instead.` },
+      400,
+    );
+  }
+  // Only waiting or suggested matches are left: they can't be played without them.
+  if (theirs.length > 0) {
+    await db.delete(matches).where(inArray(matches.id, theirs.map((m) => m.id)));
+  }
   const [removed] = await db.delete(players).where(eq(players.id, id)).returning();
   // A removed player can no longer be in a planned match (no-op when Auto queue is off).
   if (removed) await syncAutoQueueQuietly(db, removed.sessionId);
@@ -1299,10 +1327,10 @@ app.patch("/api/matches/:id", async (c) => {
   if (!match) return c.text("Not found", 404);
 
   const body = await c.req.json().catch(() => ({}));
-  const score1 = Number(body.score1);
-  const score2 = Number(body.score2);
-  if (!Number.isFinite(score1) || !Number.isFinite(score2) || score1 < 0 || score2 < 0) {
-    return c.json({ error: "score1 and score2 must be non-negative numbers" }, 400);
+  const score1 = parseScore(body.score1);
+  const score2 = parseScore(body.score2);
+  if (score1 === null || score2 === null) {
+    return c.json({ error: "Enter both scores as whole numbers (0 to 99)." }, 400);
   }
 
   const wasAlreadyCompleted = match.status === "completed";
@@ -1334,9 +1362,21 @@ app.patch("/api/matches/:id", async (c) => {
     } catch (err) {
       console.error("Rating engine error (non-fatal, score was still recorded):", err);
     }
+    return c.json({ ok: true });
   }
 
-  return c.json({ ok: true });
+  // A corrected score also corrects the ranks it moved, when that can still be done
+  // safely (see rerateMatchAfterEdit). `rankKeptFor` names the players who have
+  // played since, whose ranks stay as they are -- the History tab tells the host.
+  let rankKeptFor: string[] = [];
+  if (match.score1 !== score1 || match.score2 !== score2) {
+    try {
+      rankKeptFor = (await rerateMatchAfterEdit(db, id, match.endedAt, match.score1 === match.score2)).playedSince;
+    } catch (err) {
+      console.error("Rating engine error after a score edit (the new score was saved):", err);
+    }
+  }
+  return c.json({ ok: true, rankKeptFor });
 });
 
 // DELETE /api/matches/:id -- remove a match (in-progress, queued, or completed).
