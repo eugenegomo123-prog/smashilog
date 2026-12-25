@@ -28,8 +28,8 @@ import { SessionHeader } from "../ui/SessionHeader";
 import { StatTiles } from "../ui/StatTiles";
 import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt, VsDivider } from "../ui/CourtParts";
-import { courtSlots, eligiblePoolFor, originalOf, withOpenSlots } from "../ui/live";
-import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
+import { courtSlots, eligiblePoolFor, isAllOpen, originalOf, withOpenSlots } from "../ui/live";
+import { OpenMatchRow, QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
 import { Segmented } from "../ui/Segmented";
@@ -941,6 +941,9 @@ function ScoreCard({
 }) {
   // "Edit players" open: the card shows the editor instead of the score boxes.
   const [editing, setEditing] = useState(false);
+  // The "more" button's two choices are showing. They're tucked away so the button
+  // used all night (End match) has no red button right beside it.
+  const [more, setMore] = useState(false);
   // What's typed so far, kept if the host looks at another tab (see scoreDrafts).
   const [[score1, score2], setScores] = useState(() => readScoreDraft(match.id));
   const [submitting, setSubmitting] = useState(false);
@@ -1009,7 +1012,40 @@ function ScoreCard({
 
   return (
     <div className={matchCardClass(flags)}>
-      <CourtHead label={liveCourtLabel(courtLabels, match)} startedAt={match.startedAt} />
+      <CourtHead
+        label={liveCourtLabel(courtLabels, match)}
+        startedAt={match.startedAt}
+        action={
+          <button
+            type="button"
+            className="icon-btn court-more"
+            aria-label={`More for ${liveCourtLabel(courtLabels, match)}`}
+            aria-expanded={more}
+            onClick={() => setMore(!more)}
+          >
+            <Icon name={more ? "x" : "more"} />
+          </button>
+        }
+      />
+      {more && (
+        <div className="court-actions court-menu">
+          <button
+            type="button"
+            className="btn small with-icon"
+            onClick={() => {
+              setMore(false);
+              setEditing(true);
+            }}
+          >
+            <Icon name="pencil" size={16} />
+            Edit players
+          </button>
+          <button type="button" className="btn small danger with-icon" onClick={remove} disabled={removing}>
+            <Icon name="trash" size={16} />
+            {removing ? "Removing…" : "Remove match"}
+          </button>
+        </div>
+      )}
       <MatchBadges flags={flags} />
       <div className="court-team">
         <div className="court-names">
@@ -1049,16 +1085,9 @@ function ScoreCard({
       )}
       <div className="court-actions">
         <button className="btn small primary" onClick={submit} disabled={submitting}>
-          End match
-        </button>
-        <button className="btn small danger" onClick={remove} disabled={removing}>
-          {removing ? "Removing…" : "Remove match"}
+          {submitting ? "Saving…" : "End match"}
         </button>
       </div>
-      <button type="button" className="btn small block with-icon edit-players-btn" onClick={() => setEditing(true)}>
-        <Icon name="pencil" size={16} />
-        Edit players
-      </button>
     </div>
   );
 }
@@ -1083,10 +1112,8 @@ function AutoQueueCard({
   const on = moving ?? session.autoQueue === true;
   const active = session.status === "active";
 
-  // With few players, Auto queue cannot plan ahead (nobody is spare to swap in), so say so.
-  const courts = session.courtLabels.length || session.courtCount;
-  const activePlayers = players.filter((p) => p.approved && p.status === "active").length;
-  const tooSmall = on && active && lookaheadModeFor(activePlayers, courts) === "small";
+  const { courts, activePlayers, small } = autoQueueCrowd(session, players);
+  const tooSmall = on && active && small;
 
   async function flip() {
     const next = !on;
@@ -1152,6 +1179,60 @@ function AutoQueueCard({
         </div>
       )}
     </div>
+  );
+}
+
+// With few players, Auto queue cannot plan ahead (nobody is spare to swap in).
+function autoQueueCrowd(session: Session, players: Player[]) {
+  const courts = session.courtLabels.length || session.courtCount;
+  const activePlayers = players.filter((p) => p.approved && p.status === "active").length;
+  return { courts, activePlayers, small: lookaheadModeFor(activePlayers, courts) === "small" };
+}
+
+// The top of the Queue tab: how the queue runs, in one line, with the two cards
+// behind "Change". They're set once or twice a night, while the queue under them is
+// looked at all the time. Starts open for a session that hasn't begun yet.
+function QueueSettings({
+  session,
+  players,
+  startOpen,
+  onChanged,
+}: {
+  session: Session;
+  players: Player[];
+  startOpen: boolean;
+  onChanged: () => void;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const on = session.autoQueue === true;
+  const { activePlayers, small } = autoQueueCrowd(session, players);
+  const note = !on
+    ? "You pick every match yourself."
+    : session.status !== "active" || !small
+      ? "Matches are planned for you."
+      : activePlayers < 4
+        ? "Needs at least 4 active players."
+        : "Small group: someone may play three in a row.";
+  return (
+    <>
+      <div className="card queue-settings">
+        <div className="queue-settings-text">
+          <div className="auto-title">
+            Auto queue {on ? "on" : "off"} · {MATCH_STYLE_INFO[styleOf(session)].short}
+          </div>
+          <div className={on && small && session.status === "active" ? "caption warn" : "caption"}>{note}</div>
+        </div>
+        <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Done" : "Change"}
+        </button>
+      </div>
+      {open && (
+        <div className="queue-settings-cards">
+          <AutoQueueCard session={session} players={players} onChanged={onChanged} />
+          <MatchStyleCard session={session} onChanged={onChanged} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1247,16 +1328,20 @@ function QueueTab({
     setRegenerating(false);
   };
 
-  // Order: the switch, then the queue itself (what the host checks most, and
+  // Order: the settings (one line), then the queue itself (what the host checks most, and
   // what players see), then who's waiting, then the tools for adding a match,
   // folded until needed. With Auto queue off the host picks every match, so
   // the suggestions start open; with it on they start folded.
   return (
     <div>
-      <AutoQueueCard session={session} players={players} onChanged={onChanged} />
-      <MatchStyleCard session={session} onChanged={onChanged} />
+      <QueueSettings
+        session={session}
+        players={players}
+        startOpen={!session.autoQueue && queued.length === 0 && history.length === 0}
+        onChanged={onChanged}
+      />
 
-      <div className="section-head" style={{ marginTop: 4 }}>
+      <div className="section-head" style={{ marginTop: 22 }}>
         <h3 className="section-title">Queue</h3>
         <span className="caption">{queued.length}/8</span>
       </div>
@@ -1615,6 +1700,8 @@ function ActualQueueSection({
   const [busyId, setBusyId] = useState<number | null>(null);
   // The queued match whose "Edit players" panel is open, if any.
   const [editingId, setEditingId] = useState<number | null>(null);
+  // Matches with four Open slots are one line until tapped (OpenMatchRow).
+  const [openedIds, setOpenedIds] = useState<number[]>([]);
 
   async function move(index: number, delta: number) {
     const newIndex = index + delta;
@@ -1646,6 +1733,16 @@ function ActualQueueSection({
       {queued.map((m, i) => {
         const flags = matchFlags(m.team1, m.team2, playerById, topRankedIds);
         const busy = busyId === m.id;
+        if (isAllOpen(m) && editingId !== m.id && !openedIds.includes(m.id)) {
+          return (
+            <OpenMatchRow
+              key={m.id}
+              n={i + 1}
+              head={<span className="auto-tag">Auto</span>}
+              onOpen={() => setOpenedIds([...openedIds, m.id])}
+            />
+          );
+        }
         if (editingId === m.id) {
           return (
             <QueueMatchCard

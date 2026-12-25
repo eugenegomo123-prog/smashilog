@@ -140,7 +140,7 @@ Ratings). Scores are read with `worker/lib/score.ts` on both sides (whole number
 safe), deletes the match, recomputes stats and, if it was on a court, fills it again. Suggestions can't be deleted
 that way.
 
-**Editing players** (the queuemaster's "Edit players" on a court card, "Edit" on a queue card;
+**Editing players** (the queuemaster's "Edit players" behind "•••" on a court card, "Edit" on a queue card;
 `src/ui/EditPlayers.tsx`). Each change is one swap, `POST /api/matches/:id/swap { out, in, from }`: `in` takes
 `out`'s exact spot. `from` = this match → the two switch places (changes partners); `from` = null → `in` was
 waiting and `out` goes back to waiting (an `ongoing` match counts no game for them — only the four on court when
@@ -204,7 +204,9 @@ would start. Planned matches carry `matches.auto = true` and an "Auto" tag in th
   everything that draws or announces the queue (`QueueTeams`, the "Next four" `Matchup`, `NextUp`, the player's
   Home card and `checkStatusChange` alerts — host and players alike) and keep the real queue for logic
   (`eligiblePoolFor`, the custom builder, `planManualInsert`). `originalOf` gets the real match back (used for
-  the quality grade and "Waiting for Court 2 to finish"). Hand-made matches are always shown as chosen.
+  the quality grade and "Waiting for Court 2 to finish"). Hand-made matches are always shown as chosen. A match whose
+  four players are all still on court is one line, "Filled when courts finish" (`isAllOpen`, `OpenMatchRow`); the
+  host taps it for the full card.
 - **Match style** (`sessions.matchStyle`) is passed to the planner as `style`; see "Match styles" below.
 - `players.gamesBaseline` (a head start for late arrivals) is read by the planner but **nothing ever sets it** — it
   is always 0. Simulated sessions showed that counting latecomers from zero already keeps them level with
@@ -214,8 +216,8 @@ would start. Planned matches carry `matches.auto = true` and an "Auto" tag in th
 
 A session setting, `sessions.matchStyle` (`"level"` default / `"balanced"` / `"smart"`), shown to people as
 **Same level · Balanced · Smart** (`MATCH_STYLE_INFO` in `src/api.ts`, which also has the one-line hints). The host
-picks it on the create form and can change it any time with the switch under Auto queue on the Queue tab
-(`MatchStyleCard` in `HostSession.tsx`, `PATCH /sessions/:id { matchStyle }`). Changing it re-plans the waiting
+picks it on the create form and can change it any time on the Queue tab (Change, then the Match style switch
+— `MatchStyleCard` in `HostSession.tsx`, `PATCH /sessions/:id { matchStyle }`). Changing it re-plans the waiting
 Auto matches the new way (`syncAutoQueue(..., { rebuild: true })`, same as the Rebuild button; hand-made matches
 stay). Players see the style on their Queue tab ("Balanced teams · 4 matches"). It is separate from each player's
 own Competitive / Chill switch (`players.playingMode`), which is left as it was.
@@ -351,8 +353,10 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
 - **Screen layouts that were chosen on purpose:** the player's Home puts their own "on court / next match" card first,
   then `StatStrip`, then the courts. The host's Players tab is a compact list (`RosterItem` in `HostSession.tsx`):
   the status pill switches Active ↔ Resting in one tap, tapping the row opens status, level, mode, reset password and
-  Remove (which asks first). The host's Queue tab is: Auto queue switch, the queue, waiting players, then "Add a
-  match" with Suggested matches (open by default only when Auto queue is off) and the custom builder folded. Host
+  Remove (which asks first). The host's court card has one big button, End match; Edit players and Remove match
+  are behind its "•••" so nothing red sits beside the button used all night. The host's Queue tab is: one line of
+  settings ("Auto queue on · Same level", `QueueSettings`; the two cards open with Change, and start open in a session
+  that hasn't begun), the queue, waiting players, then "Add a match" with Suggested matches (open by default only when Auto queue is off) and the custom builder folded. Host
   Settings shows the join QR before the registration QR. `GET /api/sessions` includes each session's approved
   `playerCount` for the session lists.
 - Top level of `src/` — `api.ts` (typed client and shared types; adds the auth headers and throws

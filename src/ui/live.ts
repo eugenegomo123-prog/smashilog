@@ -75,6 +75,13 @@ export function isOpenSlot(id: number): boolean {
 
 export const OPEN_SLOT_LABEL = "Open slot";
 
+// A planned match with nobody to show yet: all four are still on court. It says so in
+// one line instead of four "Open slot"s.
+export const ALL_OPEN_LABEL = "Filled when courts finish";
+export function isAllOpen(match: Pick<Match, "team1" | "team2">): boolean {
+  return [...match.team1, ...match.team2].every(isOpenSlot);
+}
+
 // Display copy -> the real match it was made from (so e.g. "Waiting for Court 2
 // to finish" can still be worked out from the real players).
 const realMatch = new WeakMap<Match, Match>();

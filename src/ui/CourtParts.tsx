@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Icon } from "./Icon";
 import { playTime } from "./live";
 
@@ -6,7 +7,16 @@ import { playTime } from "./live";
 
 // The top line of a court card: the court's name on the left, how long the
 // match has been going on the right.
-export function CourtHead({ label, startedAt }: { label: string; startedAt: string }) {
+export function CourtHead({
+  label,
+  startedAt,
+  action,
+}: {
+  label: string;
+  startedAt: string;
+  // Something at the far right, e.g. the host's "more" button.
+  action?: ReactNode;
+}) {
   return (
     <div className="court-head">
       <span className="court-name">{label}</span>
@@ -14,6 +24,7 @@ export function CourtHead({ label, startedAt }: { label: string; startedAt: stri
         <Icon name="clock" size={14} />
         {playTime(startedAt)}
       </span>
+      {action}
     </div>
   );
 }

@@ -1784,7 +1784,8 @@ button.back-link {
 }
 
 /* "Auto" on a queued match the app planned itself (host's Queue list). */
-.queue-head .auto-tag {
+.queue-head .auto-tag,
+.queue-open-row .auto-tag {
   margin-left: auto;
   padding: 2px 8px;
   border: 1px solid var(--accent);
@@ -3233,10 +3234,6 @@ button.back-link {
 }
 
 /* The host's "Edit players" panel (src/ui/EditPlayers.tsx). */
-.edit-players-btn {
-  margin-top: 10px;
-}
-
 .edit-players {
   display: flex;
   flex-direction: column;
@@ -3305,4 +3302,83 @@ button.chip.pick.open-slot {
   color: var(--resting);
   font-size: 14px;
   font-weight: 600;
+}
+
+/* The host's court card: the "more" button and the two choices it opens. */
+.court-head .court-time {
+  margin-left: auto;
+}
+
+.court-more {
+  width: 44px;
+  height: 40px;
+  margin: -6px -4px 0 4px;
+}
+
+.court-menu {
+  margin: 0 0 12px;
+}
+
+.court-menu .btn {
+  white-space: nowrap;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+/* The Queue tab's one-line settings (QueueSettings in HostSession.tsx). */
+.card.queue-settings {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.queue-settings-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.queue-settings .caption.warn {
+  color: var(--resting);
+}
+
+.queue-settings-cards {
+  margin-top: 12px;
+}
+
+/* A planned match with four Open slots, as one line (OpenMatchRow). */
+.queue-open-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+button.queue-open-row {
+  cursor: pointer;
+}
+
+button.queue-open-row:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+.queue-open-label {
+  color: var(--muted);
+  font-size: 14px;
+  font-style: italic;
+}
+
+.queue-open-chevron {
+  flex: none;
+  color: var(--muted);
+}
+
+.next-all-open {
+  text-align: center;
 }

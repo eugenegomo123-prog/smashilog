@@ -1,6 +1,6 @@
 import { liveCourtLabel, type Court, type Match, type Player } from "../api";
 import { Icon } from "./Icon";
-import { isOpenSlot, joinLabels, matchesStillBlocking, OPEN_SLOT_LABEL } from "./live";
+import { ALL_OPEN_LABEL, isAllOpen, isOpenSlot, joinLabels, matchesStillBlocking, OPEN_SLOT_LABEL } from "./live";
 
 // How many matches to list under the first one while Auto queue is on.
 const THEN_ROWS = 2;
@@ -70,25 +70,29 @@ export function NextUp({
       {next ? (
         <div className={mine ? "match-card next-card mine" : "match-card next-card"}>
           {mine && <div className="you-chip">You're up next</div>}
-          <div className="next-teams">
-            <div className="next-team">
-              {next.team1.map((id) => (
-                <span key={id} className={isOpenSlot(id) ? "open-slot" : undefined}>
-                  {name(id)}
-                </span>
-              ))}
+          {isAllOpen(next) ? (
+            <div className="queue-open-label next-all-open">{ALL_OPEN_LABEL}</div>
+          ) : (
+            <div className="next-teams">
+              <div className="next-team">
+                {next.team1.map((id) => (
+                  <span key={id} className={isOpenSlot(id) ? "open-slot" : undefined}>
+                    {name(id)}
+                  </span>
+                ))}
+              </div>
+              <span className="next-vs" aria-hidden="true">
+                VS
+              </span>
+              <div className="next-team right">
+                {next.team2.map((id) => (
+                  <span key={id} className={isOpenSlot(id) ? "open-slot" : undefined}>
+                    {name(id)}
+                  </span>
+                ))}
+              </div>
             </div>
-            <span className="next-vs" aria-hidden="true">
-              VS
-            </span>
-            <div className="next-team right">
-              {next.team2.map((id) => (
-                <span key={id} className={isOpenSlot(id) ? "open-slot" : undefined}>
-                  {name(id)}
-                </span>
-              ))}
-            </div>
-          </div>
+          )}
           {waitingFor.length > 0 && (
             <div className="caption-xs next-wait">Waiting for {joinLabels(waitingFor)} to finish</div>
           )}
@@ -99,9 +103,13 @@ export function NextUp({
                 return (
                   <li key={m.id} className={rowMine ? "next-then-row mine" : "next-then-row"}>
                     <span className="next-then-num">{i + 2}</span>
-                    <span className="next-then-names">
-                      {teamNames(m.team1)} <span className="next-then-vs">vs</span> {teamNames(m.team2)}
-                    </span>
+                    {isAllOpen(m) ? (
+                      <span className="next-then-names queue-open-label">{ALL_OPEN_LABEL}</span>
+                    ) : (
+                      <span className="next-then-names">
+                        {teamNames(m.team1)} <span className="next-then-vs">vs</span> {teamNames(m.team2)}
+                      </span>
+                    )}
                   </li>
                 );
               })}

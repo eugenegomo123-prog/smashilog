@@ -35,12 +35,13 @@ import {
   courtSlots,
   eligiblePoolFor,
   isOpenSlot,
+  isAllOpen,
   myQueuedMatch,
   OPEN_SLOT_LABEL,
   withOpenSlots,
   type MyQueuedMatch,
 } from "../ui/live";
-import { QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
+import { OpenMatchRow, QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
 import { formatDateLong } from "../dates";
@@ -1049,6 +1050,7 @@ function QueueTab({
         {queued.map((m, i) => {
           const mine = [...m.team1, ...m.team2].includes(myId ?? -1);
           const flags = matchFlags(m.team1, m.team2, playerById, topRankedIds);
+          if (isAllOpen(m)) return <OpenMatchRow key={m.id} n={i + 1} />;
           return (
             <QueueMatchCard
               key={m.id}

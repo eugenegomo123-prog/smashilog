@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { LEVEL_ICON, type Player } from "../api";
 import { Icon } from "./Icon";
 import { VsDivider } from "./CourtParts";
-import { isOpenSlot, OPEN_SLOT_LABEL } from "./live";
+import { ALL_OPEN_LABEL, isOpenSlot, OPEN_SLOT_LABEL } from "./live";
 
 // Pieces of the Queue tab, shared by the host's page and the player's page so
 // the two read the same. They only draw what the page hands them -- nothing
@@ -83,6 +83,27 @@ export function QueueTeams({
       <VsDivider />
       {team(team2)}
     </div>
+  );
+}
+
+// A planned match whose four players are all still on court (isAllOpen in live.ts):
+// one line rather than a card of four empty slots. With `onOpen` (the host) tapping it
+// shows the full card, to move, edit or remove the match.
+export function OpenMatchRow({ n, head, onOpen }: { n: number; head?: ReactNode; onOpen?: () => void }) {
+  const line = (
+    <>
+      <span className="queue-num">{n}</span>
+      <span className="queue-open-label">{ALL_OPEN_LABEL}</span>
+      {head}
+      {onOpen && <Icon name="chevron-down" size={18} className="queue-open-chevron" />}
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className="match-card queue-open-row" onClick={onOpen} aria-label={`Match ${n}: ${ALL_OPEN_LABEL}. Show options`}>
+      {line}
+    </button>
+  ) : (
+    <div className="match-card queue-open-row">{line}</div>
   );
 }
 
