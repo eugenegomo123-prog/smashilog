@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { accountPictureUrl, api, TIER_BADGE_IMAGE } from "../api";
 import { AccountAvatar } from "../accountAvatar";
 import { ProfileSkeleton } from "../ui/Skeleton";
+import { useCloseOnBack } from "../ui/backGesture";
 import { Icon } from "../ui/Icon";
 import { OverallRecordCard, type OverallRecordStats } from "../overallRecord";
 import { BestieRivalPair, type BestieRivalRecord } from "../partnerStats";
@@ -55,7 +56,8 @@ export default function PlayerProfile() {
       .finally(() => setLoaded(true));
   }, [accountId]);
 
-  // Esc closes the enlarged photo, same as clicking outside it.
+  // Esc and the phone's back gesture close the enlarged photo, same as clicking outside it.
+  useCloseOnBack(() => setPhotoOpen(false), photoOpen);
   useEffect(() => {
     if (!photoOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPhotoOpen(false);

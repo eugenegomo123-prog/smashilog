@@ -39,6 +39,7 @@ import { ConnectionNotice } from "../ui/ConnectionNotice";
 import { QrCode } from "../ui/QrCode";
 import { tryAction } from "../ui/tryAction";
 import { useLiveSession } from "../ui/useLiveSession";
+import { useTabBack } from "../ui/backGesture";
 import { clearScoreDraft, readScoreDraft, saveScoreDraft } from "../ui/scoreDrafts";
 import { formatDateLong, formatDateTime } from "../dates";
 // Pure, dependency-free scoring module shared with the Worker's matchmaking
@@ -362,6 +363,9 @@ export default function HostSession() {
       setError(answered ? err.message : "");
     },
   });
+
+  // The phone's back gesture goes to the Live tab first, and leaves the session from there.
+  useTabBack(tab !== "courts", () => setTab("courts"));
 
   const playerById = (pid: number) => players.find((p) => p.id === pid);
   const topRankedIds = computeTopRankedIds(players);
@@ -2127,6 +2131,7 @@ function HistoryCard({
   const [editing, setEditing] = useState(false);
   const [score1, setScore1] = useState(String(match.score1 ?? 0));
   const [score2, setScore2] = useState(String(match.score2 ?? 0));
+  const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
@@ -2146,6 +2151,7 @@ function HistoryCard({
         return;
     }
     setError("");
+    setSaving(true);
     try {
       const res = await api.submitScore(match.id, s1, s2);
       setEditing(false);
@@ -2153,6 +2159,8 @@ function HistoryCard({
       onScoreFixed(res.rankKeptFor ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save this score");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -2217,9 +2225,9 @@ function HistoryCard({
           {error && <div className="error-text" style={{ marginTop: 6 }}>{error}</div>}
           {editing ? (
             <div className="court-actions">
-              <button className="btn primary with-icon" onClick={save}>
+              <button className="btn primary with-icon" onClick={save} disabled={saving}>
                 <Icon name="check" size={18} />
-                Save
+                {saving ? "Saving…" : "Save"}
               </button>
             </div>
           ) : (

@@ -4,6 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Smashilog — Badminton Session Manager</title>
+    <!-- A phone can reopen its saved copy of this page after an update, when the files that
+         copy asks for are gone: a blank screen. If that happens, load the new page (once). -->
+    <script>
+      window.addEventListener(
+        "error",
+        function (event) {
+          var file = event.target && (event.target.src || event.target.href);
+          if (!file || file.indexOf("/assets/") < 0 || !/^(SCRIPT|LINK)$/.test(event.target.tagName)) return;
+          try {
+            if (sessionStorage.getItem("smashilog_reloaded")) return;
+            sessionStorage.setItem("smashilog_reloaded", "1");
+          } catch (e) {
+            return;
+          }
+          location.reload();
+        },
+        true
+      );
+    </script>
     <meta name="theme-color" content="#0b1220" />
     <meta name="color-scheme" content="dark" />
     <!-- App icon and "Add to Home Screen" (files in public/). Phones keep icons for a long

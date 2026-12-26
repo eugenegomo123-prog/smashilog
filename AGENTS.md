@@ -400,6 +400,21 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
   says plainly when it didn't go through. A request that never reached the server throws `ApiError` with status 0
   (`NO_CONNECTION_MESSAGE`); the session pages keep the last data on screen and show `ConnectionNotice` until a
   refresh works. Scores typed on a court card are kept per match in `sessionStorage` (`src/ui/scoreDrafts.ts`).
+- **The installed app** (added to the Home Screen from Chrome) has no refresh or back button, stays open for days and
+  gets frozen in the background, so:
+  - *Every request ends.* `request()` in `src/api.ts` gives up after 12 s (reads) or 15 s (changes, limits in
+    `src/connection.ts`); without a limit a dead connection left buttons on "Saving…" for minutes. A change that got
+    no answer may still have been made, so its message says to check first, and it is never repeated by itself.
+  - *Page loads try again by themselves* (`keepTrying`) while that page is open, with a small "No connection. Trying
+    again…" at the bottom. Anything that polls on its own schedule must pass `once` (as `getLive` does) or skip a
+    round while it is still asking (as `PendingWatcher` does).
+  - *Coming back asks straight away:* `useLiveSession` drops a check that was on its way and sends a new one, also
+    after a change, so nothing waits behind a stuck request.
+  - *Back gesture* (`src/ui/backGesture.ts`): back closes an open message box and stays on the page (`useCloseOnBack` —
+    use it in anything drawn with `.modal-overlay`), then returns to the session's first tab (`useTabBack`), then leaves.
+  - *New versions:* `src/freshVersion.ts` reloads the page when someone returns after 30 s or more and a newer version is
+    live, but never once they have touched the screen, with a message box open or with text in a form. The small
+    script in `index.html` reloads once if a saved old page asks for files that no longer exist.
 - **Dialogs:** use `alertDialog` / `confirmDialog` / `promptDialog` from `src/dialogs.tsx` (awaited, themed,
   rendered by `DialogHost` in `App.tsx`) — never the browser's `alert` / `confirm` / `prompt`.
 - **Loading:** `Loading` and the `Skeleton` screens, which keep the real cards' sizes so nothing jumps.

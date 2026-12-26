@@ -1,3 +1,5 @@
+import { CHANGE_LIMIT_MS, PICTURE_LIMIT_MS, READ_LIMIT_MS, keepTrying } from "./connection";
+
 export type Level = "A" | "B" | "C" | "D" | "E";
 export type PlayerStatus = "active" | "resting" | "inactive";
 export type PlayingMode = "competitive" | "chill";
@@ -210,6 +212,8 @@ export class ApiError extends Error {
 
 // Status 0 = the server was never reached.
 export const NO_CONNECTION_MESSAGE = "No connection. Check your signal, then try again.";
+// Sent, but no answer in time: unlike the one above, the change may have been made.
+export const NO_ANSWER_MESSAGE = "The server didn't answer. Check if it went through before you try again.";
 
 // Fired when a saved login turns out to be dead and has been thrown away.
 // App.tsx listens and redraws the current page, which then falls back to its
@@ -240,8 +244,10 @@ function dropExpiredLogins(): Promise<boolean> {
   if (!hostToken() && !playerToken()) return Promise.resolve(false);
   if (!loginCheck) {
     loginCheck = (async () => {
+      const giveUp = new AbortController();
+      const timer = setTimeout(() => giveUp.abort(), READ_LIMIT_MS);
       try {
-        const res = await fetch("/api/auth-check", { headers: authHeaders(), cache: "no-store" });
+        const res = await fetch("/api/auth-check", { headers: authHeaders(), cache: "no-store", signal: giveUp.signal });
         if (!res.ok) return false;
         const verdict: { host: boolean | null; player: boolean | null } = await res.json();
         let removed = false;
@@ -258,6 +264,7 @@ function dropExpiredLogins(): Promise<boolean> {
       } catch {
         return false;
       } finally {
+        clearTimeout(timer);
         loginCheck = null;
       }
     })();
@@ -265,24 +272,62 @@ function dropExpiredLogins(): Promise<boolean> {
   return loginCheck;
 }
 
-async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const headers = authHeaders(new Headers(opts.headers));
+type RequestOptions = {
+  method?: string;
+  body?: string;
+  signal?: AbortSignal;
+  // How long to wait for the answer, when the usual limits (connection.ts) don't fit.
+  limitMs?: number;
+  // A read that must not be tried again by itself, because the caller asks on a schedule.
+  once?: boolean;
+  // A POST that changes nothing (signing in), so "try again" is always safe to say.
+  harmless?: boolean;
+};
+
+// Every call to the server goes through here. It always ends: with the answer, or with an
+// error once the time limit is up. Reads that got no answer are tried again (keepTrying).
+function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  if (opts.method || opts.once) return send<T>(path, opts);
+  return keepTrying(
+    (signal) => send<T>(path, { ...opts, signal }),
+    (err) => err instanceof ApiError && err.status === 0,
+  );
+}
+
+async function send<T>(path: string, { method, body, signal, limitMs, harmless }: RequestOptions): Promise<T> {
+  const headers = authHeaders();
   headers.set("Content-Type", "application/json");
   // A call about one session (/sessions/<id>...) carries that session's
   // private-link code, if this browser has one.
   const sessionMatch = /^\/sessions\/(\d+)(?:\/|$|\?)/.exec(path);
   const code = sessionMatch ? sessionCode(Number(sessionMatch[1])) : null;
   if (code) headers.set("x-session-code", code);
+  const giveUp = new AbortController();
+  const stop = () => giveUp.abort();
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop);
+  let tookTooLong = false;
+  const timer = setTimeout(
+    () => {
+      tookTooLong = true;
+      stop();
+    },
+    limitMs ?? (method ? CHANGE_LIMIT_MS : READ_LIMIT_MS),
+  );
   let res: Response;
+  let raw: string;
   try {
-    res = await fetch(`/api${path}`, { ...opts, headers });
+    res = await fetch(`/api${path}`, { method, body, headers, signal: giveUp.signal });
+    raw = await res.text();
   } catch {
-    // The request never got an answer: no signal, Wi-Fi dropped, airplane mode.
-    // (The browser's own wording for this is "Failed to fetch".)
-    throw new ApiError(NO_CONNECTION_MESSAGE, 0);
+    // The request never got a (whole) answer: no signal, Wi-Fi dropped, airplane mode, or
+    // the time limit. (The browser's own wording for this is "Failed to fetch".)
+    throw new ApiError(method && !harmless && tookTooLong ? NO_ANSWER_MESSAGE : NO_CONNECTION_MESSAGE, 0);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
   if (!res.ok) {
-    const raw = await res.text().catch(() => "");
     let message = res.statusText;
     try {
       const body = JSON.parse(raw);
@@ -300,12 +345,12 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
     throw new ApiError(message || `Request failed (${res.status})`, res.status);
   }
   if (res.status === 204) return undefined as T;
-  return res.json();
+  return JSON.parse(raw) as T;
 }
 
 export const api = {
   hostLogin: (password: string) =>
-    request<{ token: string }>("/host-auth", { method: "POST", body: JSON.stringify({ password }) }),
+    request<{ token: string }>("/host-auth", { method: "POST", body: JSON.stringify({ password }), harmless: true }),
   setHostToken: (token: string) => localStorage.setItem("smashilog_host_token", token),
   clearHostToken,
   isHost: () => !!hostToken(),
@@ -321,6 +366,7 @@ export const api = {
     request<{ token: string; username: string }>("/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+      harmless: true,
     }),
   setPlayerSession: (token: string, username: string) => {
     localStorage.setItem("smashilog_player_token", token);
@@ -354,7 +400,11 @@ export const api = {
   // reachable for a registered account (there's no player id involved), which
   // is also why only account-linked players ever have a picture.
   updateMyPicture: (profilePicture: string | null) =>
-    request<{ ok: true }>("/me/picture", { method: "PATCH", body: JSON.stringify({ profilePicture }) }),
+    request<{ ok: true }>("/me/picture", {
+      method: "PATCH",
+      body: JSON.stringify({ profilePicture }),
+      limitMs: PICTURE_LIMIT_MS,
+    }),
   getOverallStats: () =>
     request<{
       sessionsPlayed: number;
@@ -589,21 +639,12 @@ export const api = {
 
   // Everything a session page shows, in one request. `since` is the version the page
   // already has; when nothing changed the answer is only { unchanged: true }. Used
-  // through src/ui/useLiveSession.ts.
-  // Gives up after 12 seconds: on a bad signal a request can hang for minutes, and
-  // the page only sends the next check once this one is finished.
-  getLive: async (id: number, since?: string) => {
-    const giveUp = new AbortController();
-    const timer = setTimeout(() => giveUp.abort(), 12_000);
-    try {
-      return await request<LiveSession | { unchanged: true }>(
-        `/sessions/${id}/live${since ? `?since=${encodeURIComponent(since)}` : ""}`,
-        { signal: giveUp.signal },
-      );
-    } finally {
-      clearTimeout(timer);
-    }
-  },
+  // through src/ui/useLiveSession.ts, which asks again by itself.
+  getLive: (id: number, since: string | undefined, signal: AbortSignal) =>
+    request<LiveSession | { unchanged: true }>(
+      `/sessions/${id}/live${since ? `?since=${encodeURIComponent(since)}` : ""}`,
+      { signal, once: true },
+    ),
   // Phone alerts -- see src/ui/usePhoneAlerts.ts. key is null while they aren't set up.
   getPushKey: () => request<{ key: string | null }>("/push/key"),
   saveAlerts: (sessionId: number, playerId: number, subscription: PushSubscription) =>

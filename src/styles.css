@@ -3504,6 +3504,20 @@ button.chip.pick.open-slot {
   font-weight: 600;
 }
 
+/* On a page that is still loading (App.tsx). Clear of the bottom tabs, and never in the way of a tap. */
+.connection-notice.floating {
+  position: fixed;
+  top: auto;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 20;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
 /* The host's court card: the "more" button and the two choices it opens. */
 .court-head .court-time {
   margin-left: auto;

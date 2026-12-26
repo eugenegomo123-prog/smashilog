@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCloseOnBack } from "./ui/backGesture";
 
 // In-app replacements for the browser's built-in alert() / confirm() /
 // prompt() boxes, styled with the same .modal-overlay / .modal-card look as
@@ -124,6 +125,9 @@ function DialogCard({ request, onDone }: { request: DialogRequest; onDone: () =>
     else request.resolve(null);
     onDone();
   }
+
+  // The phone's back gesture means Cancel, and stays on this page.
+  useCloseOnBack(cancel);
 
   function accept() {
     if (request.kind === "prompt") {

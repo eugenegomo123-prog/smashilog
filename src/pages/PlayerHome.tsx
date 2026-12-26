@@ -199,8 +199,14 @@ function RankingTab() {
   const me = api.playerUsername();
 
   useEffect(() => {
+    let current = true; // false once another period was picked: a late answer must not replace it
     setEntries(null);
-    api.getOverallRanking(scope).then(setEntries);
+    api.getOverallRanking(scope).then((list) => {
+      if (current) setEntries(list);
+    });
+    return () => {
+      current = false;
+    };
   }, [scope]);
 
   // Already sorted by rank first (server-side, see rankAccounts), so this

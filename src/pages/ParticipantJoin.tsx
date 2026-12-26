@@ -11,7 +11,7 @@ import {
   type Player,
   type Session,
 } from "../api";
-import { PageSkeleton } from "../ui/Skeleton";
+import { ListSkeleton, PageSkeleton } from "../ui/Skeleton";
 import { Icon } from "../ui/Icon";
 import { SessionRow } from "../ui/SessionRow";
 import { Segmented } from "../ui/Segmented";
@@ -28,12 +28,13 @@ export default function ParticipantJoin() {
   const isLoggedIn = api.isPlayerLoggedIn();
 
   const [session, setSession] = useState<Session | null>(null);
-  const [players, setPlayers] = useState<Player[]>([]);
+  const [players, setPlayers] = useState<Player[] | null>(null);
   const [mode, setMode] = useState<"pick" | "request">("pick");
   const [name, setName] = useState("");
   const [level, setLevel] = useState<Level>("C");
   const [error, setError] = useState("");
   const [requested, setRequested] = useState(false);
+  const [sending, setSending] = useState(false);
   const [accountPlayer, setAccountPlayer] = useState<Player | null | undefined>(undefined);
   const [accountLevel, setAccountLevel] = useState<Level | null>(null);
   const [nameSearch, setNameSearch] = useState("");
@@ -84,7 +85,7 @@ export default function ParticipantJoin() {
     if (err instanceof ApiError && err.status === 404) navigate("/join", { replace: true });
   }
 
-  const approvedRoster = players.filter((p) => p.approved);
+  const approvedRoster = players?.filter((p) => p.approved) ?? [];
   // A search box once the list is long enough to need scrolling.
   const showNameSearch = approvedRoster.length > 10;
   const shownRoster = nameSearch.trim()
@@ -99,22 +100,28 @@ export default function ParticipantJoin() {
   async function requestToJoin(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setSending(true);
     try {
       const player = await api.joinSession(sessionId, name.trim(), level);
       localStorage.setItem(playerKey(sessionId), String(player.id));
       setRequested(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit request");
+    } finally {
+      setSending(false);
     }
   }
 
   async function requestToJoinAsAccount() {
     setError("");
+    setSending(true);
     try {
       await api.requestToJoinAsAccount(sessionId);
       setRequested(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit request");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -171,9 +178,9 @@ export default function ParticipantJoin() {
           className="btn primary block"
           style={{ marginTop: 16 }}
           onClick={requestToJoinAsAccount}
-          disabled={accountPlayer === undefined || accountLevel === null}
+          disabled={sending || accountPlayer === undefined || accountLevel === null}
         >
-          Request to join
+          {sending ? "Sending…" : "Request to join"}
         </button>
       </div>
     );
@@ -225,7 +232,8 @@ export default function ParticipantJoin() {
               onClick={() => pickName(p)}
             />
           ))}
-          {approvedRoster.length === 0 && <div className="empty-state">No approved players yet — request to join instead.</div>}
+          {players === null && <ListSkeleton rows={4} />}
+          {players !== null && approvedRoster.length === 0 && <div className="empty-state">No approved players yet — request to join instead.</div>}
           {approvedRoster.length > 0 && shownRoster.length === 0 && (
             <div className="empty-state">No name matches "{nameSearch.trim()}". Not on the list? Request to join instead.</div>
           )}
@@ -247,8 +255,8 @@ export default function ParticipantJoin() {
             </select>
           </div>
           {error && <div className="error-text">{error}</div>}
-          <button className="btn primary block" type="submit" disabled={!name.trim()}>
-            Send request
+          <button className="btn primary block" type="submit" disabled={sending || !name.trim()}>
+            {sending ? "Sending…" : "Send request"}
           </button>
         </form>
       )}
@@ -259,8 +267,10 @@ export default function ParticipantJoin() {
 function PendingWatcher({ sessionId, isAccount }: { sessionId: number; isAccount: boolean }) {
   const navigate = useNavigate();
   useEffect(() => {
+    let asking = false;
     const interval = setInterval(async () => {
-      if (document.hidden) return; // phone locked or another app open: nothing to show
+      if (asking || document.hidden) return; // phone locked or another app open: nothing to show
+      asking = true;
       try {
         if (isAccount) {
           const mine = await api.getMyPlayerInSession(sessionId);
@@ -278,7 +288,9 @@ function PendingWatcher({ sessionId, isAccount }: { sessionId: number; isAccount
           navigate(`/session/${sessionId}`);
         }
       } catch {
-        // No signal for a moment: just try again on the next round.
+        // The server had a problem: just try again on the next round.
+      } finally {
+        asking = false;
       }
     }, 3000);
     return () => clearInterval(interval);

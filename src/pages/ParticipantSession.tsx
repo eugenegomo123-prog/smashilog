@@ -28,6 +28,7 @@ import { Segmented } from "../ui/Segmented";
 import { ConnectionNotice } from "../ui/ConnectionNotice";
 import { tryAction } from "../ui/tryAction";
 import { useLiveSession } from "../ui/useLiveSession";
+import { useCloseOnBack, useTabBack } from "../ui/backGesture";
 import { usePhoneAlerts, type PhoneAlerts } from "../ui/usePhoneAlerts";
 import { AlertsCard, AlertsNudge } from "../ui/PhoneAlerts";
 import { NextUp } from "../ui/NextUp";
@@ -220,42 +221,9 @@ export default function ParticipantSession() {
   }, [sessionId]);
 
   const isEnded = session?.status === "ended";
-  const [tab, setTabState] = useState<Tab>(isEnded ? "ranking" : "home");
-
-  // Tabs here are just local state, not routes -- there's nothing in browser
-  // history for the phone/browser's own "back" action to undo, so by default
-  // it falls straight through to whatever page was open before this session
-  // (e.g. the account page), which reads as "back" taking you somewhere you
-  // never navigated from. To fix that, the first time a tab switch leaves
-  // Home we push one extra history entry; the next physical back press
-  // then has something of ours to consume, and the popstate handler below
-  // turns that into "switch back to Home" instead of letting the browser
-  // navigate the page away. Only one extra entry is ever pushed at a time
-  // (tracked by the ref below), so hopping between Queue/Ranking/History/Me
-  // doesn't require more than one back press to get to Home.
-  const pushedTabGuardRef = useRef(false);
-
-  function setTab(next: Tab) {
-    if (!isEnded && next !== "home" && !pushedTabGuardRef.current) {
-      window.history.pushState({ smashilogTabGuard: true }, "");
-      pushedTabGuardRef.current = true;
-    }
-    setTabState(next);
-  }
-
-  useEffect(() => {
-    function onPopState() {
-      setTabState((current) => {
-        if (!isEnded && current !== "home") {
-          pushedTabGuardRef.current = false;
-          return "home";
-        }
-        return current;
-      });
-    }
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [isEnded]);
+  const [tab, setTab] = useState<Tab>(isEnded ? "ranking" : "home");
+  // The phone's back gesture goes Home first, and leaves the session from there.
+  useTabBack(!isEnded && tab !== "home", () => setTab("home"));
 
   // Checks for changes every 4 seconds (once a minute for a finished session).
   const load = useLiveSession(sessionId, {
@@ -678,6 +646,7 @@ function describeStatus(status: MyStatus): string {
 // court assignment) shouldn't be something the player can miss by glancing
 // away for a few seconds.
 function StatusPopup({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  useCloseOnBack(onDismiss);
   return (
     <div className="modal-overlay">
       <div className="modal-card">

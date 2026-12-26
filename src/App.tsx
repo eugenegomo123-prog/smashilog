@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { api, LOGINS_CHANGED_EVENT } from "./api";
 import Home from "./pages/Home";
 import HostLogin from "./pages/HostLogin";
@@ -14,6 +14,8 @@ import PlayerHome from "./pages/PlayerHome";
 import PlayerProfile from "./pages/PlayerProfile";
 import PartnerStatsPage from "./pages/PartnerStatsPage";
 import { DialogHost } from "./dialogs";
+import { useIsRetrying } from "./connection";
+import { ConnectionNotice } from "./ui/ConnectionNotice";
 
 export default function App() {
   // The browser remembers host / player logins between visits. When the app
@@ -46,8 +48,18 @@ export default function App() {
         <Route path="/me/partner-stats" element={<PartnerStatsPage />} />
         <Route path="/player/:id" element={<PlayerProfile />} />
       </Routes>
+      <LoadingAgainNotice />
       {/* Draws the in-app alert/confirm/prompt dialogs (src/dialogs.tsx) on top of whichever page is open. */}
       <DialogHost />
     </>
   );
+}
+
+// Says why a page is still empty while its data is being asked for again (see keepTrying in
+// connection.ts). The two session pages have a notice of their own.
+function LoadingAgainNotice() {
+  const retrying = useIsRetrying();
+  const { pathname } = useLocation();
+  if (/^\/(host\/sessions|session)\/\d/.test(pathname)) return null;
+  return <ConnectionNotice show={retrying} loading />;
 }
