@@ -11,12 +11,19 @@ import { Link } from "react-router-dom";
 // tag so the signed-in player can find themselves at a glance. `winPct` is
 // null for someone who hasn't played yet: they show "—" and "No games yet"
 // instead of a misleading "0%".
+//
+// From tablet width up the same row spreads out into columns that line up from row to
+// row -- games, W–L, a win bar, win %, average difference -- so the space between the
+// name and the numbers is used (see "Ranking on wide screens" in styles.css). The
+// pieces marked "wide" only exist there; "5W · 1L" under the name only on a phone.
 export function RankRow({
   rank,
   avatar,
   name,
   nameExtra,
   sub,
+  wins,
+  losses,
   winPct,
   avgDiff,
   isMe,
@@ -27,7 +34,10 @@ export function RankRow({
   avatar: ReactNode;
   name: string;
   nameExtra?: ReactNode;
-  sub: ReactNode;
+  // Something extra under the name (the account ranking's tier).
+  sub?: ReactNode;
+  wins: number;
+  losses: number;
   winPct: number | null;
   avgDiff: number;
   isMe?: boolean;
@@ -47,13 +57,25 @@ export function RankRow({
           {nameExtra}
           {isMe && <span className="you-chip sm">You</span>}
         </span>
-        <span className="rank-sub">{sub}</span>
+        <span className="rank-sub">
+          {sub}
+          <span className="rank-record">
+            {wins}W · {losses}L
+          </span>
+        </span>
+      </span>
+      <span className="rank-wide">{wins + losses}</span>
+      <span className="rank-wide">
+        {wins}–{losses}
       </span>
       <span className="rank-stat">
+        <span className={winPct !== null && winPct >= 50 ? "rank-bar good" : "rank-bar"} aria-hidden="true">
+          <i style={{ width: `${winPct ?? 0}%` }} />
+        </span>
         {winPct === null ? (
           <>
             <span className="rank-pct muted">—</span>
-            <span className="rank-diff" style={{ color: "var(--muted)" }}>
+            <span className="rank-diff none">
               No games yet
             </span>
           </>
@@ -83,8 +105,12 @@ export function RankRow({
 export function RankLegend() {
   return (
     <div className="rank-legend" aria-hidden="true">
-      <span>Player</span>
-      <span>Win % · Avg diff</span>
+      <span className="rank-legend-player">Player</span>
+      <span className="rank-legend-short">Win % · Avg diff</span>
+      <span className="rank-wide">Games</span>
+      <span className="rank-wide">W–L</span>
+      <span className="rank-wide rank-legend-pct">Win %</span>
+      <span className="rank-wide">Avg diff</span>
     </div>
   );
 }

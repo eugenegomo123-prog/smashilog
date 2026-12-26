@@ -318,22 +318,19 @@ function RankingTab() {
                   }
                   name={e.username}
                   sub={
-                    <>
-                      <span className="rank-tier">
-                        <img src={badgeSrc} alt="" />
-                        {e.tier}
-                        {e.division ? ` ${e.division}` : ""}
-                        {e.provisional && (
-                          <span title="Still calibrating" aria-label="still calibrating">
-                            ?
-                          </span>
-                        )}
-                      </span>
-                      <span>
-                        {e.wins}W · {e.losses}L
-                      </span>
-                    </>
+                    <span className="rank-tier">
+                      <img src={badgeSrc} alt="" />
+                      {e.tier}
+                      {e.division ? ` ${e.division}` : ""}
+                      {e.provisional && (
+                        <span title="Still calibrating" aria-label="still calibrating">
+                          ?
+                        </span>
+                      )}
+                    </span>
                   }
+                  wins={e.wins}
+                  losses={e.losses}
                   winPct={winPct}
                   avgDiff={avgDiff}
                 />

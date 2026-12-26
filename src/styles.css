@@ -93,6 +93,12 @@ button, input, select {
   white-space: nowrap;
 }
 
+/* Room between a page's title and whatever starts right under it. (A one-line
+   description stays close to its title, and session pages have their own spacing.) */
+.brand:not(.session-head) + :not(.subtitle) {
+  margin-top: 14px;
+}
+
 .brand .badge {
   flex-shrink: 0;
 }
@@ -2215,6 +2221,39 @@ button.back-link {
   color: var(--muted);
 }
 
+/* Only shown on wide screens -- see "Ranking on wide screens" further down. */
+.rank-wide,
+.rank-bar {
+  display: none;
+}
+
+.rank-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.rank-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--muted);
+}
+
+/* Won at least half: green. */
+.rank-bar.good i {
+  background: var(--accent);
+}
+
+.rank-diff.none {
+  color: var(--muted);
+}
+
+.rank-row:hover .rank-bar {
+  background: var(--border);
+}
+
 .rank-diff {
   font-size: 12px;
   font-weight: 700;
@@ -3145,13 +3184,156 @@ button.back-link {
     grid-column: 1 / -1;
   }
 
-  /* The ranking reads best as one column of limited width, centred. */
-  .screen.wide .rank-legend,
-  .screen.wide .rank-list,
-  .screen.wide .podium {
-    max-width: 640px;
-    margin-left: auto;
-    margin-right: auto;
+  /* Ranking on wide screens: as wide as everything else on the page. Each row is a line
+     of a table (RankRow in src/ui/RankRows.tsx), with the heading on the same columns:
+     place, picture, name, games, W-L, win bar, win %, average difference. */
+  .rank-row,
+  .rank-legend {
+    display: grid;
+    /* The name gets the space first; the bar shrinks before a name is cut short. */
+    grid-template-columns: 30px 40px minmax(0, 1fr) 48px 46px minmax(48px, 0.36fr) 50px 62px;
+    align-items: center;
+    column-gap: 14px;
+    padding-left: 16px;
+    padding-right: 20px;
+  }
+
+  .rank-legend {
+    padding-left: 17px;
+    padding-right: 21px;
+  }
+
+  .rank-list {
+    gap: 6px;
+  }
+
+  .rank-row {
+    min-height: 56px;
+  }
+
+  .rank-ava {
+    width: 40px;
+    height: 40px;
+  }
+
+  .rank-name {
+    font-size: 16px;
+  }
+
+  .rank-wide {
+    display: block;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rank-row .rank-wide {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .rank-record,
+  .rank-legend-short {
+    display: none;
+  }
+
+  /* The bar, win % and difference take their own columns. */
+  .rank-stat {
+    display: contents;
+  }
+
+  .rank-bar {
+    display: block;
+  }
+
+  .rank-pct,
+  .rank-diff {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rank-diff {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  /* "0 games" and the dash already say it, and it doesn't fit this column. */
+  .rank-diff.none {
+    visibility: hidden;
+    width: 0;
+    overflow: hidden;
+  }
+
+  .rank-legend-player {
+    grid-column: 1 / 4;
+  }
+
+  .rank-legend-pct {
+    grid-column: 6 / 8;
+  }
+
+  /* The top three get the extra room too: bigger pictures and names, on stands that
+     stay stand-shaped instead of stretching into slabs. */
+  .podium {
+    gap: 16px;
+    padding: 26px 20px 0;
+  }
+
+  .podium-place {
+    max-width: 250px;
+  }
+
+  .podium-avatar {
+    width: 68px;
+    height: 68px;
+    font-size: 26px;
+  }
+
+  .podium-place.gold .podium-avatar {
+    width: 88px;
+    height: 88px;
+    font-size: 34px;
+  }
+
+  .podium-crown {
+    font-size: 28px;
+    margin-bottom: 8px;
+  }
+
+  .podium-name {
+    font-size: 16px;
+  }
+
+  .podium-record {
+    font-size: 14px;
+    margin-bottom: 10px;
+  }
+
+  .podium-record strong {
+    font-size: 15px;
+  }
+
+  .podium-stand {
+    font-size: 22px;
+    padding-top: 8px;
+  }
+
+  .podium-place.gold .podium-stand {
+    height: 84px;
+  }
+
+  .podium-place.silver .podium-stand {
+    height: 60px;
+  }
+
+  .podium-place.bronze .podium-stand {
+    height: 44px;
+  }
+}
+
+/* A mouse shows that ranking rows can be opened. */
+@media (hover: hover) {
+  .rank-row:not(.me):hover {
+    background: var(--panel-2);
   }
 }
 
@@ -3216,6 +3398,11 @@ button.back-link {
   .skel-tabs > span {
     flex: none;
     min-height: 64px;
+  }
+
+  /* The session awards side by side in one line, however many there are. */
+  .awards-grid {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   }
 }
 

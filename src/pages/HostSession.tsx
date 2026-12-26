@@ -1895,11 +1895,8 @@ function RankingTab({
                   avatar={<RankAvatar player={p} />}
                   name={p.name}
                   nameExtra={fireBadge(p.currentStreak)}
-                  sub={
-                    <span>
-                      {p.wins}W · {p.losses}L
-                    </span>
-                  }
+                  wins={p.wins}
+                  losses={p.losses}
                   winPct={p.gamesPlayed ? Math.round((p.wins / p.gamesPlayed) * 100) : null}
                   avgDiff={avgDiff}
                   onClick={() => setViewingPlayer(p)}

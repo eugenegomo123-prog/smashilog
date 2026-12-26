@@ -371,6 +371,10 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
     call `toLocaleDateString()` / `toLocaleString()` directly.
   - History cards colour the score box by the viewer's result (`.hist.won` / `.hist.lost`); ranking rows take
     `winPct: null` for someone with no games ("—").
+  - Ranking rows (`RankRow` / `RankLegend` in `src/ui/RankRows.tsx`, used by all three Ranking tabs) are compact cards on
+    a phone and lined-up table columns from 768px up (games, W–L, win bar, win %, average difference). Awards, podium and
+    list always share the page's full width. The columns are CSS only ("Ranking on wide screens" in `styles.css`), so
+    a new column means one element in the row, one in the legend, and one more track in that grid.
   - "On fire" / "Top match" are shown only as small tags (`.match-badge`), not as a coloured border — green borders
     mean "this is you".
 - **Screen layouts that were chosen on purpose:** the player's Home puts their own "on court / next match" card first,
