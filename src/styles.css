@@ -2288,6 +2288,12 @@ button.back-link {
   overflow: hidden;
 }
 
+/* "The podium needs at least 5 games", shown only when that kept someone off the podium. */
+.podium-note {
+  margin: -8px 0 16px;
+  text-align: center;
+}
+
 .podium-place {
   flex: 1;
   display: flex;

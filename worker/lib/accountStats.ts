@@ -3,26 +3,9 @@ import type { Db } from "../../db";
 import { accounts, matches, players, sessions } from "../../db/schema";
 import { ACCOUNT_COLUMNS } from "./accountColumns";
 import { mmrToTier, rankScore } from "./rating";
+import { rankSession } from "./sessionRank";
 
 const LEVELS = ["A", "B", "C", "D", "E"];
-
-// Same ordering as a session's own Ranking tab (win% -> wins -> fewest losses ->
-// avg point diff -> skill level -> name), used here to work out where an account
-// placed in a session they've since left or that has since ended.
-function sessionRankCompare(a: typeof players.$inferSelect, b: typeof players.$inferSelect) {
-  const wpA = a.gamesPlayed ? a.wins / a.gamesPlayed : 0;
-  const wpB = b.gamesPlayed ? b.wins / b.gamesPlayed : 0;
-  if (wpB !== wpA) return wpB - wpA;
-  if (b.wins !== a.wins) return b.wins - a.wins;
-  if (a.losses !== b.losses) return a.losses - b.losses;
-  const diffA = a.gamesPlayed ? (a.pointsFor - a.pointsAgainst) / a.gamesPlayed : 0;
-  const diffB = b.gamesPlayed ? (b.pointsFor - b.pointsAgainst) / b.gamesPlayed : 0;
-  if (diffB !== diffA) return diffB - diffA;
-  const levelA = LEVELS.indexOf(a.level);
-  const levelB = LEVELS.indexOf(b.level);
-  if (levelA !== levelB) return levelA - levelB;
-  return a.name.localeCompare(b.name);
-}
 
 export interface OverallStats {
   sessionsPlayed: number;
@@ -195,7 +178,7 @@ export async function computePartnerStats(db: Db, accountId: number): Promise<Pa
   }
 
   // Most games together first, then (for an equal number of games) the
-  // better win rate first, same win%-as-tiebreak convention sessionRankCompare
+  // better win rate first, same win%-as-tiebreak convention a session's ranking
   // and rankAccounts already use elsewhere in this file -- name is only the
   // final tiebreak, to keep the order deterministic when both are equal too.
   function byGamesThenWinPct(a: { gamesPlayed: number; wins: number; name: string }, b: typeof a) {
@@ -441,7 +424,7 @@ export async function computeSessionHistory(db: Db, accountId: number): Promise<
     let totalRanked = 0;
     if (myRow.playingMode !== "chill") {
       const sessionPlayers = playersBySession.get(myRow.sessionId) ?? [];
-      const ranked = sessionPlayers.filter((p) => p.approved && p.playingMode !== "chill").sort(sessionRankCompare);
+      const ranked = rankSession(sessionPlayers.filter((p) => p.approved && p.playingMode !== "chill")).sorted;
       totalRanked = ranked.length;
       rank = ranked.findIndex((p) => p.id === myRow.id) + 1;
     }
@@ -508,7 +491,7 @@ export async function computeSessionDetail(
   if (!myRow) return null;
 
   const nameById = new Map(sessionPlayers.map((p) => [p.id, p.name]));
-  const rankedPool = sessionPlayers.filter((p) => p.approved && p.playingMode !== "chill").sort(sessionRankCompare);
+  const rankedPool = rankSession(sessionPlayers.filter((p) => p.approved && p.playingMode !== "chill")).sorted;
 
   let rank = 0;
   if (myRow.playingMode !== "chill") {

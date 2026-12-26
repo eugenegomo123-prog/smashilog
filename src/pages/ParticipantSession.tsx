@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   api,
   ApiError,
-  LEVELS,
   LEVEL_ICON,
   LEVEL_LABEL,
   liveCourtLabel,
@@ -47,6 +46,7 @@ import { OpenMatchRow, QueueMatchCard, QueueTeams, WaitingChips } from "../ui/Qu
 import { RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
 import { formatDateLong } from "../dates";
+import { podiumRuleText, rankSession } from "../../worker/lib/sessionRank";
 
 type Tab = "home" | "queue" | "ranking" | "history" | "me";
 
@@ -59,21 +59,6 @@ function timeAgo(iso: string): string {
   if (hours < 24) return `${hours}h ${mins % 60}m ago`;
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
-}
-
-function rankCompare(a: Player, b: Player) {
-  const wpA = a.gamesPlayed ? a.wins / a.gamesPlayed : 0;
-  const wpB = b.gamesPlayed ? b.wins / b.gamesPlayed : 0;
-  if (wpB !== wpA) return wpB - wpA;
-  if (b.wins !== a.wins) return b.wins - a.wins;
-  if (a.losses !== b.losses) return a.losses - b.losses;
-  const diffA = a.gamesPlayed ? (a.pointsFor - a.pointsAgainst) / a.gamesPlayed : 0;
-  const diffB = b.gamesPlayed ? (b.pointsFor - b.pointsAgainst) / b.gamesPlayed : 0;
-  if (diffB !== diffA) return diffB - diffA;
-  const levelA = LEVELS.indexOf(a.level);
-  const levelB = LEVELS.indexOf(b.level);
-  if (levelA !== levelB) return levelA - levelB;
-  return a.name.localeCompare(b.name);
 }
 
 // Longest win streak any player actually reached during the session (not just
@@ -106,13 +91,12 @@ function fireBadge(streak: number) {
   return <span title={`${streak}-win streak`}>🔥</span>;
 }
 
-// Top 3 in the session's current competitive ranking -- same players, same
-// cutoff, and the same ordering as RankingTab's own podium below (see
-// rankCompare and RankingTab), just reduced to a Set of ids for quick lookup
-// against a match's 4 players.
+// The players on the session's podium right now -- the same three as
+// RankingTab's own podium below (both come from rankSession), just reduced to
+// a Set of ids for quick lookup against a match's 4 players.
 function computeTopRankedIds(players: Player[]): Set<number> {
-  const ranked = players.filter((p) => p.approved && p.playingMode !== "chill").sort(rankCompare);
-  return new Set(ranked.slice(0, 3).map((p) => p.id));
+  const ranked = players.filter((p) => p.approved && p.playingMode !== "chill");
+  return new Set(rankSession(ranked).podium.map((p) => p.id));
 }
 
 // A match is "on fire" when 2 or more of its 4 players currently have a win
@@ -1109,12 +1093,12 @@ function RankingTab({
   playerById: (id: number) => Player | undefined;
   myId: number | null;
 }) {
-  const sorted = [...players].sort(rankCompare);
+  // The podium needs more than half of the most games played (worker/lib/sessionRank.ts).
+  const ranking = rankSession(players);
+  const { sorted, podium, rest } = ranking;
   // This player's place in the ranking, if they're in it (chill players and
   // anyone not yet approved aren't ranked).
   const myPlace = myId != null ? sorted.findIndex((p) => p.id === myId) + 1 : 0;
-  const top3 = sorted.slice(0, 3);
-  const rest = sorted.slice(3);
   const awards = session.status === "ended" ? buildAwards(players, history) : null;
   const [shareMsg, setShareMsg] = useState("");
   const [sharing, setSharing] = useState(false);
@@ -1127,7 +1111,7 @@ function RankingTab({
     setSharing(true);
     try {
       await shareResultsImage(
-        { sessionName: session.name, dateLabel: resultsDateLabel(session), sorted, awards },
+        { sessionName: session.name, dateLabel: resultsDateLabel(session), ranking, awards },
         (msg) => {
           setShareMsg(msg);
           setTimeout(() => setShareMsg(""), 4000);
@@ -1161,7 +1145,8 @@ function RankingTab({
 
       {awards && <AwardsPanel awards={awards} />}
 
-      {top3.length > 0 && <Podium top3={top3} onSelect={setViewingPlayer} myId={myId} />}
+      {podium.length > 0 && <Podium top3={podium} onSelect={setViewingPlayer} myId={myId} />}
+      {ranking.heldBack && <div className="caption podium-note">{podiumRuleText(ranking.minGames)}</div>}
       {rest.length > 0 && (
         <>
           <RankLegend />
@@ -1171,7 +1156,7 @@ function RankingTab({
               return (
                 <RankRow
                   key={p.id}
-                  rank={i + 4}
+                  rank={podium.length + i + 1}
                   avatar={<RankAvatar player={p} />}
                   name={p.name}
                   nameExtra={fireBadge(p.currentStreak)}

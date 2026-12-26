@@ -16,6 +16,7 @@
 // with a "+N more players" line, so the image never grows unreasonably tall.
 import { playerPictureUrl, type Player } from "./api";
 import { initialsOf } from "./initials";
+import { podiumRuleText, type SessionRanking } from "../worker/lib/sessionRank";
 
 export interface ShareAwards {
   mostGames: Player[];
@@ -28,9 +29,9 @@ export interface ShareAwards {
 export interface ResultsImageData {
   sessionName: string;
   dateLabel: string;
-  // Already sorted by rank (best first) -- callers already compute this for
-  // the on-screen podium/table, so this module doesn't re-derive it.
-  sorted: Player[];
+  // Callers already work this out for the on-screen podium/table, so this
+  // module doesn't re-derive it.
+  ranking: SessionRanking<Player>;
   awards: ShareAwards | null;
 }
 
@@ -343,7 +344,7 @@ function drawContent(
   data: ResultsImageData,
   images: Map<number, HTMLImageElement>,
 ): number {
-  const { sessionName, dateLabel, sorted, awards } = data;
+  const { sessionName, dateLabel, ranking, awards } = data;
   let y = 72;
 
   ctx.textAlign = "center";
@@ -375,7 +376,7 @@ function drawContent(
   ctx.fillText(dateLabel, WIDTH / 2, y);
   y += 54;
 
-  const top3 = sorted.slice(0, 3);
+  const top3 = ranking.podium;
   if (top3.length > 0) {
     const colGap = 48;
     const colWidth = (CONTENT_W - colGap * 2) / 3;
@@ -455,13 +456,19 @@ function drawContent(
     y += cardH + 32;
   }
 
-  const rest = sorted.slice(3);
+  const rest = ranking.rest;
   if (rest.length > 0) {
     ctx.textAlign = "left";
     ctx.font = `700 25px ${FONT}`;
     ctx.fillStyle = COLORS.accent;
     const allShown = rest.length <= MAX_REST_ROWS;
     ctx.fillText(allShown ? "FULL STANDINGS" : "STANDINGS", MARGIN, y);
+    if (ranking.heldBack) {
+      ctx.textAlign = "right";
+      ctx.font = `500 23px ${FONT}`;
+      ctx.fillStyle = COLORS.mutedDim;
+      ctx.fillText(podiumRuleText(ranking.minGames), MARGIN + CONTENT_W, y);
+    }
     y += 18;
 
     const rowH = 54;
@@ -485,7 +492,7 @@ function drawContent(
 
     let ry = y + padTop;
     shown.forEach((p, i) => {
-      const rank = i + 4;
+      const rank = top3.length + i + 1;
       const winPct = p.gamesPlayed ? Math.round((p.wins / p.gamesPlayed) * 100) : 0;
       const diff = p.gamesPlayed ? (p.pointsFor - p.pointsAgainst) / p.gamesPlayed : 0;
 
@@ -600,7 +607,7 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 // Measures content on a throwaway canvas, then draws the real image onto a
 // canvas sized to fit exactly -- see the module comment up top for why.
 export async function buildResultsImageBlob(data: ResultsImageData): Promise<Blob> {
-  const [, images] = await Promise.all([ensureFontReady(), loadPlayerPhotos(data.sorted)]);
+  const [, images] = await Promise.all([ensureFontReady(), loadPlayerPhotos(data.ranking.sorted)]);
 
   const measure = document.createElement("canvas");
   measure.width = WIDTH;

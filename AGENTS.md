@@ -375,6 +375,11 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
     a phone and lined-up table columns from 768px up (games, W–L, win bar, win %, average difference). Awards, podium and
     list always share the page's full width. The columns are CSS only ("Ranking on wide screens" in `styles.css`), so
     a new column means one element in the row, one in the legend, and one more track in that grid.
+  - A session's order and podium come from `rankSession` in `worker/lib/sessionRank.ts`, used by both session Ranking
+    tabs, the results image, the "Top match" tag and players' session history. The podium needs **more than half of the
+    most games anyone played** (7 → 4, 8 → 5); anyone under that follows from 4th in the usual order (win % first).
+    A place stays empty if too few qualify, so list ranks start at `podium.length + 1`, not always 4. The account
+    Ranking tab is ordered by rating and has no minimum.
   - "On fire" / "Top match" are shown only as small tags (`.match-badge`), not as a coloured border — green borders
     mean "this is you".
 - **Screen layouts that were chosen on purpose:** the player's Home puts their own "on court / next match" card first,
