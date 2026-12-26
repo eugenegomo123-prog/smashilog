@@ -279,11 +279,12 @@ function drawPodiumColumn(
   const crownGap = isGold ? 8 : 0;
   const nameH = 34;
   const recordH = 25;
+  const diffH = player.gamesPlayed ? 30 : 0;
   const gapAvatarName = 14;
   const gapNameRecord = 6;
   const gapRecordStand = 12;
 
-  const colHeight = crownH + crownGap + avatarD + gapAvatarName + nameH + gapNameRecord + recordH + gapRecordStand + standH;
+  const colHeight = crownH + crownGap + avatarD + gapAvatarName + nameH + gapNameRecord + recordH + diffH + gapRecordStand + standH;
   let y = standBottomY - colHeight;
 
   if (isGold) {
@@ -311,7 +312,26 @@ function drawPodiumColumn(
   ctx.fillStyle = COLORS.muted;
   const winPct = player.gamesPlayed ? Math.round((player.wins / player.gamesPlayed) * 100) : 0;
   ctx.fillText(`${player.wins}-${player.losses} · ${winPct}%`, cx, y + recordH * 0.8);
-  y += recordH + gapRecordStand;
+  y += recordH;
+
+  // Average point difference ("+6.7 diff"), the number coloured as in the standings rows.
+  if (player.gamesPlayed) {
+    const diff = (player.pointsFor - player.pointsAgainst) / player.gamesPlayed;
+    const value = diff > 0 ? `+${diff.toFixed(1)}` : diff.toFixed(1);
+    const unit = " diff";
+    ctx.font = `500 23px ${FONT}`;
+    const unitW = ctx.measureText(unit).width;
+    ctx.font = `700 23px ${FONT}`;
+    const left = cx - (ctx.measureText(value).width + unitW) / 2;
+    ctx.textAlign = "left";
+    ctx.fillStyle = diff > 0 ? COLORS.good : diff < 0 ? COLORS.bad : COLORS.muted;
+    ctx.fillText(value, left, y + diffH * 0.8);
+    const valueW = ctx.measureText(value).width;
+    ctx.font = `500 23px ${FONT}`;
+    ctx.fillStyle = COLORS.muted;
+    ctx.fillText(unit, left + valueW, y + diffH * 0.8);
+  }
+  y += diffH + gapRecordStand;
 
   const standGrad = ctx.createLinearGradient(xLeft, y, xLeft, y + standH);
   if (isGold) {
@@ -383,7 +403,7 @@ function drawContent(
     const col2x = MARGIN;
     const col1x = MARGIN + colWidth + colGap;
     const col3x = MARGIN + (colWidth + colGap) * 2;
-    const standBottomY = y + 352;
+    const standBottomY = y + 382;
     const imageFor = (p: Player | undefined) => (p ? images.get(p.id) ?? null : null);
     drawPodiumColumn(ctx, { xLeft: col2x, width: colWidth, standBottomY, place: 2, player: top3[1], image: imageFor(top3[1]) });
     drawPodiumColumn(ctx, { xLeft: col1x, width: colWidth, standBottomY, place: 1, player: top3[0], image: imageFor(top3[0]) });

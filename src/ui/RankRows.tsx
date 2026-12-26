@@ -1,6 +1,28 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
+const DIFF_TITLE = "Average point difference per game";
+
+function diffLabel(avgDiff: number): string {
+  return avgDiff > 0 ? `+${avgDiff.toFixed(1)}` : avgDiff.toFixed(1);
+}
+
+function diffColor(avgDiff: number): string {
+  return avgDiff > 0 ? "var(--good)" : avgDiff < 0 ? "var(--bad)" : "var(--muted)";
+}
+
+// The same average point difference for a podium place, on its own line inside
+// .podium-record ("+6.7 diff"). Nothing for someone who hasn't played yet.
+export function PodiumDiff({ player }: { player: { gamesPlayed: number; pointsFor: number; pointsAgainst: number } }) {
+  if (!player.gamesPlayed) return null;
+  const avgDiff = (player.pointsFor - player.pointsAgainst) / player.gamesPlayed;
+  return (
+    <span className="podium-diff" title={DIFF_TITLE}>
+      <strong style={{ color: diffColor(avgDiff) }}>{diffLabel(avgDiff)}</strong> diff
+    </span>
+  );
+}
+
 // One row of a leaderboard (a Ranking tab, from 4th place down): position,
 // picture, name with a line of detail under it, and win % with the average
 // point difference on the right. The whole row is the tap target -- a button
@@ -44,8 +66,6 @@ export function RankRow({
   to?: string;
   onClick?: () => void;
 }) {
-  const diffLabel = avgDiff > 0 ? `+${avgDiff.toFixed(1)}` : avgDiff.toFixed(1);
-  const diffColor = avgDiff > 0 ? "var(--good)" : avgDiff < 0 ? "var(--bad)" : "var(--muted)";
   const cls = isMe ? "rank-row me" : "rank-row";
   const body = (
     <>
@@ -82,8 +102,8 @@ export function RankRow({
         ) : (
           <>
             <span className="rank-pct">{winPct}%</span>
-            <span className="rank-diff" style={{ color: diffColor }} title="Average point difference per game">
-              {diffLabel}
+            <span className="rank-diff" style={{ color: diffColor(avgDiff) }} title={DIFF_TITLE}>
+              {diffLabel(avgDiff)}
             </span>
           </>
         )}

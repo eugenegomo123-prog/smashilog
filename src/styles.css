@@ -2444,6 +2444,13 @@ button.back-link {
   font-size: 13px;
 }
 
+/* "+6.7 diff" on its own line under the W-L and win%. */
+.podium-diff {
+  display: block;
+  margin-top: 1px;
+  white-space: nowrap;
+}
+
 /* "Session awards" tiles (ParticipantSession.tsx/HostSession.tsx's
    AwardsPanel) -- same small-tile-grid idea as .overall-record-tile, one
    tile per award instead of a flat list of label/value rows. */

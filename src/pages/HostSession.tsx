@@ -30,7 +30,7 @@ import { NextUp } from "../ui/NextUp";
 import { CourtHead, OpenCourt, VsDivider } from "../ui/CourtParts";
 import { courtSlots, eligiblePoolFor, isAllOpen, originalOf, withOpenSlots } from "../ui/live";
 import { OpenMatchRow, QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
-import { RankLegend, RankRow } from "../ui/RankRows";
+import { PodiumDiff, RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
 import { Segmented } from "../ui/Segmented";
 import { EditPlayers, type EditContext } from "../ui/EditPlayers";
@@ -1981,6 +1981,7 @@ function PodiumPlace({
       <div className="podium-record">
         {player.wins}-{player.losses} ·{" "}
         <strong style={{ color: winPct >= 50 ? "var(--good)" : "var(--bad)" }}>{winPct}%</strong>
+        <PodiumDiff player={player} />
       </div>
       <div className="podium-stand">{place}</div>
     </div>

@@ -380,6 +380,8 @@ session level so nobody can sandbag a low level to climb (`LEVEL_MMR_CAP`, with 
     most games anyone played** (7 → 4, 8 → 5); anyone under that follows from 4th in the usual order (win % first).
     A place stays empty if too few qualify, so list ranks start at `podium.length + 1`, not always 4. The account
     Ranking tab is ordered by rating and has no minimum.
+  - Podium places show the average point difference with `PodiumDiff` (`src/ui/RankRows.tsx`), formatted like the rows
+    below it; `drawPodiumColumn` in `src/shareImage.ts` draws the same line. Someone with no games shows none.
   - "On fire" / "Top match" are shown only as small tags (`.match-badge`), not as a coloured border — green borders
     mean "this is you".
 - **Screen layouts that were chosen on purpose:** the player's Home puts their own "on court / next match" card first,

@@ -43,7 +43,7 @@ import {
   type MyQueuedMatch,
 } from "../ui/live";
 import { OpenMatchRow, QueueMatchCard, QueueTeams, WaitingChips } from "../ui/QueueParts";
-import { RankLegend, RankRow } from "../ui/RankRows";
+import { PodiumDiff, RankLegend, RankRow } from "../ui/RankRows";
 import { HistoryItem } from "../ui/HistoryParts";
 import { formatDateLong } from "../dates";
 import { podiumRuleText, rankSession } from "../../worker/lib/sessionRank";
@@ -1272,6 +1272,7 @@ function PodiumPlace({
       <div className="podium-record">
         {player.wins}-{player.losses} ·{" "}
         <strong style={{ color: winPct >= 50 ? "var(--good)" : "var(--bad)" }}>{winPct}%</strong>
+        <PodiumDiff player={player} />
       </div>
       <div className="podium-stand">{place}</div>
     </div>

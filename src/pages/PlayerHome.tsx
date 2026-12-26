@@ -7,7 +7,7 @@ import { confirmDialog } from "../dialogs";
 import { BadgeSkeleton, ListSkeleton } from "../ui/Skeleton";
 import { BottomNav, type NavItem } from "../ui/BottomNav";
 import { Icon } from "../ui/Icon";
-import { RankLegend, RankRow } from "../ui/RankRows";
+import { PodiumDiff, RankLegend, RankRow } from "../ui/RankRows";
 import { SessionRow } from "../ui/SessionRow";
 import { OverallRecordCard, type OverallRecordStats } from "../overallRecord";
 import { PartnerStatsPreview, type PartnerStatsData } from "../partnerStats";
@@ -412,6 +412,7 @@ function RankPodiumPlace({
       <div className="podium-record">
         {entry.wins}-{entry.losses} ·{" "}
         <strong style={{ color: winPct >= 50 ? "var(--good)" : "var(--bad)" }}>{winPct}%</strong>
+        <PodiumDiff player={entry} />
       </div>
       <div className="podium-stand">{place}</div>
     </div>
